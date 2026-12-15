@@ -12,7 +12,7 @@
 
 - **館別代碼**：`libraries.json` 裡台灣雲端書庫、udn 讀書館、華藝 iRead、Pubu 各平台的館代碼與合作館名單。
   - 用在 `Libraries.kt` 的 `IREAD_CODES`、`PUBU_CODES`。
-  - 用在 `README.new.md` 的合作館表格。
+  - 用在 `README.md` 的合作館表格。
 - **查詢流程**（只參考流程，程式用 Kotlin 重寫，沒有複製原始碼）：
   - `platforms/airiti.py`：iRead 各館子網域的搜尋參數（`IreadSource.kt`）。
   - `platforms/pubu.py`：Pubu 先讀登入頁取館內部 id、綁館、再搜尋的三步流程，以及用 `#logoutRedirectUrl` 確認有綁到館（`PubuSource.kt`）。

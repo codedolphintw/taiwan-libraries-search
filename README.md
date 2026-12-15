@@ -1,85 +1,77 @@
-# 館藏查詢（LibraryFinder）
+# Taiwan Libraries Search
 
-一次查全台公共圖書館的館藏，把每個館的結果整理成：
+[![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
+[![README](https://img.shields.io/badge/README-Chinese-green)](README.md)
+![Platform](https://img.shields.io/badge/Platform-Android-lightgrey)
 
-- **在架可借**：書在館、可外借的冊數
-- **限館內**：在館但只能館內閱覽／不外借
-- **借出**：借出冊數和最快到期日（14 天內會顯示還有幾天）
-- **可預約**：有沒有能預約的冊，和目前排隊人數
-- **電子版**：電子書區有五張平台卡片：國資圖電子書（全國讀者）、udn 讀書館（各館彙整，列出哪些館有、各館可不可借）、台灣雲端書庫（各縣市共用的計次書庫）、iRead 華藝電子書（各館彙整）、Pubu（各館彙整，只查免登入的館）。各館卡片只放實體館藏
+>[!IMPORTANT]
+>禁止用於盜版或違法用途
+>請注意不要請求過於頻繁
 
-每筆結果都有「館藏頁」按鈕直接開該館的書目詳情頁；手機有裝館方 App 時會多一個「用 App 開」，沒裝時是「下載館方 App」。有書在架的館排在最前面。也可以從其他 App 用「分享」把書名傳進來直接查。
+>[!NOTE]
+>因為 HyRead 使用 Cloudflare 防護，因此目前不支援查詢
 
-## 安裝
+**透過單一 App 查詢台灣各圖書館館藏**
 
-自己編譯出的 `app-debug.apk` 是除錯簽章的 APK，Android 10 以上都能裝（為 Android 15 調整過全螢幕邊距）。第一次安裝時手機會要求允許「安裝不明應用程式」。
+| 圖書館 | 查詢方式 | 台灣雲端書庫 | udn | iRead | Pubu | 管理系統 |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 臺北市立圖書館 | 直接查詢 | ✅ | ✅ | ✅ | ❌ | 凌網 HyLib |
+| 新北市立圖書館 | 官網 API（需金鑰，否則網頁讀取） | ✅ | ✅ | ✅ | ❌ | Miracle RWD |
+| 桃園市立圖書館 | 直接查詢 | ✅ | ✅ | ✅ | ✅ | 凌網 HyLib |
+| 基隆市公共圖書館 | 直接讀取 HTML | ✅ | ✅ | ✅ | ❌ | 舊版 CFM WebPAC |
+| 新竹市圖書館 | 直接查詢 | ✅ | ✅ | ✅ | ❌ | 凌網 HyLib |
+| 新竹縣公共圖書館 | 直接查詢 | ✅ | ❌ | ✅ | ✅ | 凌網 HyLib |
+| 宜蘭縣公共圖書館 | 直接查詢 | ✅ | ✅ | ✅ | ⚠️ | 凌網 HyLib |
+| 國立公共資訊圖書館 | 直接查詢 | ❌ | ✅ | ❌ | ❌ | 凌網 HyLib |
+| 臺中市立圖書館 | 直接查詢 | ✅ | ✅ | ✅ | ❌ | 凌網 HyLib |
+| 苗栗縣立圖書館 | 直接查詢 | ✅ | ❌ | ✅ | ✅ | 凌網 HyLib |
+| 彰化縣公共圖書館 | 直接讀取 HTML | ✅ | ❌ | ❌ | ❌ | 舊版 CFM WebPAC |
+| 南投縣公共圖書館 | 直接讀取 HTML | ✅ | ❌ | ✅ | ❌ | 舊版 CFM WebPAC |
+| 雲林縣公共圖書館 | 直接查詢 | ✅ | ✅ | ✅ | ❌ | 凌網 HyLib |
+| 嘉義市立圖書館 | 直接查詢 | ✅ | ✅ | ✅ | ❌ | 凌網 HyLib |
+| 嘉義縣公共圖書館 | 直接查詢 | ✅ | ❌ | ❌ | ❌ | 凌網 HyLib |
+| 臺南市立圖書館 | 直接讀取 HTML | ✅ | ✅ | ✅ | ❌ | 舊版 CFM WebPAC |
+| 高雄市立圖書館 | 直接查詢 | ✅ | ✅ | ✅ | ❌ | 凌網 HyLib |
+| 屏東縣公共圖書館 | 直接查詢 | ✅ | ✅ | ✅ | ❌ | 凌網 HyLib |
+| 澎湖縣公共圖書館 | 直接查詢 | ✅ | ✅ | ❌ | ⚠️ | 凌網 HyLib |
+| 金門縣公共圖書館 | 直接查詢 | ✅ | ❌ | ❌ | ❌ | 凌網 HyLib |
+| 連江縣公共圖書館 | 直接讀取 HTML | ❌ | ❌ | ❌ | ❌ | 舊版 CFM WebPAC |
+| 花蓮縣公共圖書館 | 直接查詢 | ✅ | ✅ | ❌ | ❌ | 凌網 HyLib |
+| 臺東縣公共圖書館 | 直接查詢 | ✅ | ✅ | ✅ | ❌ | 凌網 HyLib |
+| 國立臺灣圖書館 | 直接查詢 | ✅ | ✅ | ✅ | ❌ | NTL 館藏查詢系統 |
+| 國家圖書館 | 直接查詢 | ❌ | ✅ | ✅ | ❌ | Ex Libris Primo |
+| 臺灣大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 政治大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 臺灣師範大學圖書館 | 只開網站 | ❌ | ❌ | ❌ | ❌ | 自建系統 |
+| 清華大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 成功大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
 
-## 各館支援程度
+✅ 該館與此平台合作　❌ 沒有合作　⚠️ 查詢需登入帳號，本 App 不查詢
 
-| 查法 | 圖書館 | 能拿到什麼 |
-|---|---|---|
-| 直接查詢（凌網 HyLib） | 臺北市、桃園市、臺中市、高雄市、新竹市、新竹縣、苗栗縣、雲林縣、嘉義市、嘉義縣、屏東縣、澎湖縣、金門縣、花蓮縣、臺東縣、宜蘭縣、國資圖 | 每一冊的館別、索書號、狀態、到期日、預約人數 |
-| 官網搜尋 ＋ 網頁讀取 | 新北市 | 需要自行設定簽章常數（見下方「新北市」）；沒設定時改用背景網頁讀取 |
-| 直接讀 HTML | 基隆市、彰化縣；臺南市、南投縣、連江縣 | 搜尋頁與書目頁都是伺服器產生的 HTML，直接讀；格式不符或連不到時改用背景網頁 |
-| 直接查詢（Ex Libris Primo） | 國家圖書館；臺大、政大、清大、成大（預設不勾） | 依館藏地顯示 |
-| 直接查詢 | 國立臺灣圖書館 | 每一冊的館藏地、狀態、到期日、預約人數 |
-| 只開網站 | 師大（預設不勾） | 直接開該館的查詢結果頁 |
+## 使用
 
-右上角「選擇圖書館」可以勾選要查的館，設定會記住。
+可直接下載 Release or 自己編譯
 
-### 電子書平台
+1. 到 [Releases](https://github.com/codedolphintw/taiwan-libraries-search/releases) 下載最新的 `LibraryFinder-<版本>.apk`（有發佈版本時），或自行編譯（見下方「[編譯](#編譯)」）。
+2. 安裝。需要 Android 10 以上；第一次安裝時，手機會要求允許「安裝不明應用程式」。
+3. 輸入書名後送出，可切換成作者、ISBN 或關鍵字查詢。每一館的結果會陸續出現，有書在架的館排在最前面。
+4. 每筆結果可按「館藏頁」開該館的書目詳情，或按「用 App 開」用館方 App 開。
+5. 右上角「選擇圖書館」可以勾選要查的館，設定會記住；大學圖書館和師大預設不勾。也可以從其他 App 用「分享」把書名傳進來直接查。
 
-| 平台 | 做法 |
-|---|---|
-| 國資圖電子書 | 直接查詢，全國讀者都能借 |
-| udn 讀書館 | 各館分別查，合併成一本一筆，列出哪些館有、各館可不可借 |
-| 台灣雲端書庫 | 各縣市共用書庫，查一次 |
-| iRead 華藝 | 各合作館分別查搜尋頁與書頁，合併成一本一筆，列出哪些館有 |
-| Pubu | 新竹縣、桃園市、苗栗縣免登入搜尋，逐館查；宜蘭縣、澎湖縣要登入，不查 |
-
-## 已知限制
-
-- 每個館預設只顯示最相關的前 3 筆（App 會先抓 50 筆再自己依書名相關度排序），其餘按「網站」看。
-- 館方 App 大多不支援從外部直接開到某本書，「用 App 開」在不支援時會開到 App 首頁，需要在 App 裡再搜一次。國資圖電子書的書籍頁可以直接開到 iLib Reader。
-- udn 讀書館和台灣雲端書庫把「台」「臺」當成不同字，App 會兩種寫法都查。台灣雲端書庫是各館共用的書庫，所以各館查到的結果相同。
-- 館方伺服器偶爾逾時或回 5xx，App 會自動重試一次；花蓮縣的伺服器特別慢（一次查詢常要 1 分鐘）。
-
-### 自己跑實測
-
-```
-LIVE=1 [LIVE_LIB=館代碼] [LIVE_Q=關鍵字] LC_ALL=C.UTF-8 ./gradlew :app:testDebugUnitTest
-```
-
-結果在 `app/build/test-results/testDebugUnitTest/TEST-*LiveTest.xml`。沒設 `LIVE=1` 時會跳過。
-
-
-### Android 正規表示式相容性
-
-手機上的 java.util.regex 底層是 ICU，跟桌機 JVM 有差異（例如字元類別開頭的 `[:` 會被當成屬性語法）。
-`RegexAndroidCompatTest` 會掃描所有 Regex 字串並擋下這類寫法；機器上有 ICU 函式庫時，會再用 `tools/icu_regex_check.py` 以真正的 ICU 編譯一次。
+已知限制：每個館預設只顯示最相關的前 3 筆，其餘按「網站」到該館查看；彰化縣、南投縣、臺南市、連江縣、宜蘭縣、臺東縣、基隆市還沒有在手機上實測過；iRead 會對每個合作館送出請求，請不要短時間內連續查詢。
 
 ## 編譯
 
-```
-./gradlew :app:assembleDebug
-```
+>[!NOTE]
+>自行編譯時，新北市立圖書館的查詢簽章常數（signKey、signIv）請自行抓包取得，未填入將退回網頁搜尋
 
-需要 Android SDK（platform 35）。App 本身沒有任何第三方套件，只用系統內建的 HttpURLConnection、org.json 和 WebView。
-
-### 新北市
-
-新北市立圖書館官網的搜尋 API 需要一組簽章常數。這組常數不放在原始碼裡；要用直連查詢的話，自己從新北官網的前端程式找出來，寫進 `local.properties`（這個檔案不進 git）：
+需要 JDK 17 和 Android SDK（platform 35）。App 本身沒有第三方套件，只用系統內建的 HttpURLConnection、org.json 和 WebView。
 
 ```
-ntpc.signKey=（16 個字元）
-ntpc.signIv=（16 個字元）
+./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-沒填也能正常編譯與使用，新北會自動改用背景網頁讀取，只是比較慢。
-
-### 正式版（release）
-
-正式版要用你自己的簽章金鑰。金鑰一旦遺失，之後就不能用同一個 App 更新，請另外備份。
+**正式版（release）**：要用自己的簽章金鑰，金鑰遺失就不能再更新同一個 App，請另外備份。
 
 1. 產生金鑰（只做一次）：
 
@@ -87,7 +79,7 @@ ntpc.signIv=（16 個字元）
 keytool -genkeypair -keystore release.jks -alias tls -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-2. 在專案根目錄建立 `keystore.properties`（已列在 .gitignore，不會進 git）：
+2. 在專案根目錄建立 `keystore.properties`（已列在 `.gitignore`，不會進 git）：
 
 ```
 storeFile=release.jks
@@ -96,30 +88,27 @@ keyAlias=tls
 keyPassword=你的密碼
 ```
 
-3. 編譯：
+3. 執行 `./gradlew :app:assembleRelease`，產出在 `app/build/outputs/apk/release/app-release.apk`。沒有 `keystore.properties` 時會產生未簽章的 `app-release-unsigned.apk`。
+
+**新北市直連**：在專案根目錄的 `local.properties`（不進 git）填入簽章常數，沒填會自動改用背景網頁讀取：
 
 ```
-./gradlew :app:assembleRelease
+ntpc.signKey=（16 個字元）
+ntpc.signIv=（16 個字元）
 ```
 
-產出在 `app/build/outputs/apk/release/app-release.apk`。沒有 `keystore.properties` 時會產生未簽章的 `app-release-unsigned.apk`，可以再用 Android SDK 的 `apksigner sign --ks release.jks 檔案.apk` 自己簽。
+**GitHub Actions**：`.github/workflows/release.yml` 在推 `v*` 標籤或手動執行時，會跑測試、編簽章版 APK、驗簽並建立 GitHub Release。fork 後要在 Settings → Secrets and variables → Actions 設定 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`（選填 `NTPC_SIGN_KEY`、`NTPC_SIGN_IV`）。`tools/new-keystore.ps1` 可產生隨機金鑰並逐一印出這些值。
 
-## 程式結構
+**連線實測**（沒設 `LIVE=1` 會自動跳過）：
 
-- `Libraries.kt`：各館設定（網址、系統類型、館方 App、電子書平台代碼）
-- `HyLibSource.kt`：凌網 HyLib 新版的 GraphQL 查詢
-- `CfmSource.kt`：舊版 CFM 系統（基隆、彰化等）的 HTML 解析
-- `PrimoSource.kt`：Ex Libris Primo（國圖、大學）
-- `NtlSource.kt`：國立臺灣圖書館
-- `NtpcSource.kt`：新北市官網搜尋 API
-- `WebSource.kt`、`WebScraper.kt`：用隱藏的 WebView 讀網頁
-- `EbookSources.kt`、`IreadSource.kt`：電子書平台
-- `Classifier.kt`：把各館的狀態文字分成在架／限館內／借出／暫時借不到
-- `SearchEngine.kt`：同時查多館
-- `MainActivity.kt`：畫面
+```
+LIVE=1 [LIVE_LIB=館代碼] [LIVE_Q=關鍵字] LC_ALL=C.UTF-8 ./gradlew :app:testDebugUnitTest
+```
+
+## 第三方授權
+
+第三方資料與參考專案的授權見 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)
 
 ## 授權
 
 [MIT License](LICENSE)
-
-第三方資料與參考專案的授權見 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)。
