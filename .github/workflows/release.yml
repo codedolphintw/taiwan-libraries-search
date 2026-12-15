@@ -87,7 +87,16 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           test -f "$apk" || { echo "::error::$apk not produced (signing not applied?)"; exit 1; }
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          "$apksigner" verify --print-certs "$apk" | grep -E 'Signer #1 certificate SHA-256'
+          echo "apksigner: $apksigner"
+          ls -l "$apk"
+          set +e
+          out=$("$apksigner" verify --verbose --print-certs "$apk" 2>&1)
+          rc=$?
+          set -e
+          echo "apksigner exit code: $rc"
+          # 只印簽章結果和憑證資訊（皆為公開資訊）
+          echo "$out" | grep -E '^(Verifies|Verified|DOES NOT VERIFY|ERROR|WARNING|Signer #|Number of signers)' || echo "$out" | head -20
+          [ "$rc" -eq 0 ] || { echo "::error::apksigner verify failed (exit $rc)"; exit 1; }
           name="LibraryFinder-${GITHUB_REF_NAME//\//-}.apk"
           cp "$apk" "$name"
           echo "apk=$name" >> "$GITHUB_OUTPUT"
