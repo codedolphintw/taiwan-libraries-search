@@ -109,6 +109,6 @@ LIVE=1 [LIVE_LIB=館代碼] [LIVE_Q=關鍵字] LC_ALL=C.UTF-8 ./gradlew :app:tes
 
 第三方資料與參考專案的授權見 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)
 
-## 授權License
+## 授權
 
-[MIT LICENSE](LICENSE)
+[MIT License](LICENSE)
