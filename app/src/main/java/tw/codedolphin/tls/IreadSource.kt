@@ -1,10 +1,8 @@
 package tw.codedolphin.tls
 
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-
 /**
- * iRead eBooks（華藝）。各館有自己的子網域，這裡用臺中市立圖書館的 libtc.airitibooks.com。
+ * iRead eBooks（華藝）。各館有自己的子網域（https://<館代碼>.airitibooks.com），代碼見 Libraries.IREAD_CODES；
+ * 一次查一館，各館的結果在 SearchEngine 的平台卡片裡合併。
  * 搜尋是一般網頁：GET /Search/SearchResult，條件用 sl[i].k／fn／fl／t 帶（和網站自己的表單一樣）。
  *  - sl[0]：書籍範圍(fn=27)=本館全部館藏(1)
  *  - sl[1]：書籍狀態(fn=28)=單位館(1)
@@ -13,8 +11,12 @@ import java.util.concurrent.TimeUnit
  * 2026-12-15 實測臺中館的書幾乎都是文化部計次（各縣市共用、不用排隊）。
  */
 object IreadSource {
-    const val BASE = "https://libtc.airitibooks.com"
+    /** 預設館（卡片的入口連結、連線實測用）：臺中市立圖書館。 */
+    const val HOME_CODE = "libtc"
     const val HOME_LIBRARY = "臺中市立圖書館"
+    const val BASE = "https://$HOME_CODE.airitibooks.com"
+
+    fun base(code: String) = "https://$code.airitibooks.com"
 
     fun field(m: SearchMode) = when (m) {
         SearchMode.TITLE -> 5
@@ -23,7 +25,7 @@ object IreadSource {
         SearchMode.KEYWORD -> 1
     }
 
-    fun searchUrl(q: Query): String {
+    fun searchUrl(q: Query, code: String = HOME_CODE): String {
         val p = mutableListOf("p=1", "ps=30", "o=6", "s=1", "BreadCrumbPath=" + Library.enc("檢索結果頁"))
         val sl = listOf(listOf("1", "27", "0"), listOf("1", "28", "0"), listOf(q.text, field(q.mode).toString(), "1"))
         sl.forEachIndexed { i, (k, fn, t) ->
@@ -33,42 +35,36 @@ object IreadSource {
             p += "sl%5B$i%5D.t=$t"
             p += "sl%5B$i%5D.fq=false"
         }
-        return "$BASE/Search/SearchResult?" + p.joinToString("&")
+        return "${base(code)}/Search/SearchResult?" + p.joinToString("&")
     }
 
-    fun search(q: Query, max: Int = 6): List<EbookItem> {
+    /** 查一館。列表沒有借閱方式，所以逐本再讀書頁；同一館內依序讀（各館由呼叫端平行）。 */
+    fun search(q: Query, code: String = HOME_CODE, libName: String = HOME_LIBRARY, max: Int = 6): List<EbookItem> {
         val http = HttpSession()
-        val (_, hits) = parseList(http.get(searchUrl(q), timeoutMs = 25000))
-        val top = hits.take(max)
-        // 每本書頁約 1.5 秒，一起讀
-        val pool = Executors.newFixedThreadPool(minOf(6, maxOf(1, top.size)))
-        try {
-            val lend = top.map { h -> pool.submit<List<String>> { parseLendTypes(HttpSession().get(detailUrl(h["id"]!!))) } }
-            return top.mapIndexed { i, h ->
-                val types = try { lend[i].get(20, TimeUnit.SECONDS) } catch (e: Throwable) { null }
-                val (text, ok) = availability(types)
-                EbookItem(
-                    platform = "iRead",
-                    title = h["title"].orEmpty(),
-                    author = h["author"].orEmpty(),
-                    url = detailUrl(h["id"]!!),
-                    availability = text,
-                    available = ok
-                )
-            }
-        } finally {
-            pool.shutdownNow()
+        val (_, hits) = parseList(http.get(searchUrl(q, code), timeoutMs = 25000))
+        return hits.take(max).map { h ->
+            val url = detailUrl(h["id"]!!, code)
+            val types = try { parseLendTypes(HttpSession().get(url)) } catch (e: Exception) { null }
+            val (text, ok) = availability(types, libName)
+            EbookItem(
+                platform = "iRead",
+                title = h["title"].orEmpty(),
+                author = h["author"].orEmpty(),
+                url = url,
+                availability = text,
+                available = ok
+            )
         }
     }
 
-    fun detailUrl(id: String) = "$BASE/Publication/Details?publicationID=$id"
+    fun detailUrl(id: String, code: String = HOME_CODE) = "${base(code)}/Publication/Details?publicationID=$id"
 
-    fun availability(types: List<String>?): Pair<String, Boolean?> = when {
+    fun availability(types: List<String>?, libName: String = HOME_LIBRARY): Pair<String, Boolean?> = when {
         types == null -> "請開書頁看借閱方式" to null
         types.any { it.contains("文化部計次") } -> "文化部計次借閱，不用排隊；參加計次的縣市館借書證都能借" to true
-        types.any { it.contains("計次") } -> "計次借閱，不用排隊（$HOME_LIBRARY）" to true
+        types.any { it.contains("計次") } -> "計次借閱，不用排隊（$libName）" to true
         types.isEmpty() -> "請開書頁看借閱方式" to null
-        else -> "${types.joinToString("、")}（$HOME_LIBRARY 的館藏，請開書頁看能不能借）" to null
+        else -> "${types.joinToString("、")}（$libName 的館藏，請開書頁看能不能借）" to null
     }
 
     /** 列表頁（條列式 s=1）：總筆數，和每本的 id／書名／作者／年份。 */

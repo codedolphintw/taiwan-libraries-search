@@ -5,7 +5,6 @@
 
     <queries>
         <package android:name="com.claridy.TCLibApp" />
-        <package android:name="com.hyread.reader.v3" />
         <package android:name="com.udn.dp.books.lib.android" />
         <package android:name="gov.tphcc.library" />
         <package android:name="hccc.hylib.library" />

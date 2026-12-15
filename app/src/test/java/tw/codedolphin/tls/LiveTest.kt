@@ -109,6 +109,36 @@ class LiveTest {
         } catch (e: Throwable) { "FAIL $e" })
     }
 
+    /** iRead 逐館：每個有代碼的館各查一次。 */
+    @Test fun ireadPerLibrary() {
+        assumeTrue(System.getenv("LIVE") == "1")
+        parallel(Libraries.ALL.filter { it.id in Libraries.IREAD_CODES }) { lib ->
+            val t0 = System.currentTimeMillis()
+            try {
+                val r = IreadSource.search(q, Libraries.IREAD_CODES.getValue(lib.id), lib.name, 3)
+                "[iRead OK] ${lib.name} ${System.currentTimeMillis() - t0}ms\n" +
+                    r.joinToString("\n") { "  ${it.title.take(30)} | ${it.availability}" }
+            } catch (e: Throwable) {
+                "[iRead FAIL] ${lib.name} ${e.javaClass.simpleName}: ${e.message?.take(120)}"
+            }
+        }
+    }
+
+    /** Pubu 逐館：要實測免登入搜尋（綁館 → 搜尋）真的能用。 */
+    @Test fun pubuPerLibrary() {
+        assumeTrue(System.getenv("LIVE") == "1")
+        parallel(Libraries.ALL.filter { it.id in Libraries.PUBU_CODES }) { lib ->
+            val t0 = System.currentTimeMillis()
+            try {
+                val r = PubuSource.search(q, Libraries.PUBU_CODES.getValue(lib.id), lib.name, 3)
+                "[Pubu OK] ${lib.name} ${System.currentTimeMillis() - t0}ms ${r.size} 筆\n" +
+                    r.joinToString("\n") { "  ${it.title.take(30)} | ${it.author} | ${it.availability} | ${it.url}" }
+            } catch (e: Throwable) {
+                "[Pubu FAIL] ${lib.name} ${e.javaClass.simpleName}: ${e.message?.take(120)}"
+            }
+        }
+    }
+
     @Test fun udnAggregate() {
         assumeTrue(System.getenv("LIVE") == "1")
         val t0 = System.currentTimeMillis()

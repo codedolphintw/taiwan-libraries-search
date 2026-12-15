@@ -453,13 +453,7 @@ class MainActivity : Activity() {
         // 舊版存的選擇沒有後來加的平台卡片，第一次補上
         if (!prefs.getBoolean("ebookCardsAdded2", false)) {
             val merged = saved + UDN_EBOOK_ID + EBS_EBOOK_ID + IREAD_EBOOK_ID + PUBU_EBOOK_ID
-            prefs.edit().putStringSet("libraries", merged + HYREAD_EBOOK_ID)
-                .putBoolean("ebookCardsAdded2", true).putBoolean("ebookCardsAdded3", true).apply()
-            return merged + HYREAD_EBOOK_ID
-        }
-        if (!prefs.getBoolean("ebookCardsAdded3", false)) {
-            val merged = (prefs.getStringSet("libraries", null)?.toSet() ?: saved) + HYREAD_EBOOK_ID
-            prefs.edit().putStringSet("libraries", merged).putBoolean("ebookCardsAdded3", true).apply()
+            prefs.edit().putStringSet("libraries", merged).putBoolean("ebookCardsAdded2", true).apply()
             return merged
         }
         return saved

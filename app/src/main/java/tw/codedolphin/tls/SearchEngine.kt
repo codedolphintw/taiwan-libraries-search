@@ -48,20 +48,12 @@ class SearchEngine(private val scraper: WebScraper) {
                         EbookSources.udn(it.udnCode!!, q, 4)
                     }
                     EBS_EBOOK_ID -> cloudBooks(card, q, libraries)
-                    IREAD_EBOOK_ID -> try {
-                        LibraryResult(card, ebooks = IreadSource.search(q), searchUrl = IreadSource.searchUrl(q))
-                    } catch (e: Throwable) {
-                        LibraryResult(card, error = friendlyError(e), searchUrl = IreadSource.searchUrl(q))
-                    }
-                    PUBU_EBOOK_ID -> LibraryResult(
-                        card, searchUrl = card.searchPageUrl(q), ebooks = listOf(
-                            EbookItem(
-                                platform = "Pubu", title = "在 Pubu 查「${q.text}」", url = card.searchPageUrl(q),
-                                availability = "Pubu 擋自動查詢，請點開看", available = null
-                            )
-                        )
-                    )
-                    HYREAD_EBOOK_ID -> hyreadCard(card, q, libraries)
+                    IREAD_EBOOK_ID -> perLibraryCard(
+                        card, q, "iRead", libraries, Libraries.IREAD_CODES, IreadSource.searchUrl(q)
+                    ) { lib, code -> IreadSource.search(q, code, lib.name, 3) }
+                    PUBU_EBOOK_ID -> perLibraryCard(
+                        card, q, "Pubu", libraries, Libraries.PUBU_CODES, card.searchPageUrl(q)
+                    ) { lib, code -> PubuSource.search(q, code, lib.name, 3) }
                     else -> nationalEbooks(q)
                 }
             )
@@ -86,21 +78,6 @@ class SearchEngine(private val scraper: WebScraper) {
         }
     }
 
-    /**
-     * HyRead 有 Cloudflare 擋自動查詢，查不到結果，
-     * 所以列出每個館的 HyRead 搜尋連結，按了直接看那館有沒有。
-     */
-    private fun hyreadCard(card: Library, q: Query, selected: List<Library>): LibraryResult {
-        val libs = selected.filter { it.hyreadSub != null }.ifEmpty { Libraries.ALL.filter { it.hyreadSub != null } }
-        val holders = libs.map { EbookHolder(it.name, "點開看這館的 HyRead", null, it.hyreadSearchUrl(q)!!) }
-        val item = EbookItem(
-            platform = "HyRead", title = "在 HyRead 查「${q.text}」", url = holders.first().url,
-            availability = "HyRead 擋自動查詢，請點開各館連結", available = null,
-            appPackages = listOf(Libraries.HYREAD_APP), holders = holders
-        )
-        return LibraryResult(card, ebooks = listOf(item), searchUrl = holders.first().url)
-    }
-
     /** 同一個平台各館分別查，再合併成一本一筆，列出哪些館有。 */
     private fun platformCard(
         card: Library, q: Query, platform: String, libs: List<Library>, one: (Library) -> List<EbookItem>
@@ -121,6 +98,18 @@ class SearchEngine(private val scraper: WebScraper) {
         return if (ok.isEmpty() && failed.isNotEmpty())
             LibraryResult(card, error = "各館都查詢失敗", searchUrl = card.searchPageUrl(q))
         else LibraryResult(card, ebooks = items, ebookErrors = errors, searchUrl = card.searchPageUrl(q))
+    }
+
+    /**
+     * 有合作名單的平台（iRead、Pubu）：只查勾選的館裡有這個平台代碼的；勾選的館都沒有時，查全部有代碼的館。
+     * 各館分別查，合併成一本一筆。
+     */
+    private fun perLibraryCard(
+        card: Library, q: Query, platform: String, selected: List<Library>, codes: Map<String, String>,
+        searchUrl: String, one: (Library, String) -> List<EbookItem>
+    ): LibraryResult {
+        val libs = selected.filter { it.id in codes }.ifEmpty { Libraries.ALL.filter { it.id in codes } }
+        return platformCard(card, q, platform, libs) { one(it, codes.getValue(it.id)) }.copy(searchUrl = searchUrl)
     }
 
     /**
@@ -216,7 +205,7 @@ class SearchEngine(private val scraper: WebScraper) {
             Platform.LINK_ONLY -> Unit
         }
 
-        // 電子書（udn、雲端書庫、HyRead）都改在各自的平台卡片，這裡只放館藏
+        // 電子書（udn、雲端書庫、iRead、Pubu）都改在各自的平台卡片，這裡只放館藏
 
         return LibraryResult(
             library = lib, records = records, totalHits = total,
@@ -243,21 +232,16 @@ class SearchEngine(private val scraper: WebScraper) {
             note = "各縣市共用，計次借閱"
         )
         val IREAD_EBOOK = Library(
-            IREAD_EBOOK_ID, "iRead 華藝電子書", "電子書", Platform.LINK_ONLY,
+            IREAD_EBOOK_ID, "iRead 華藝電子書（各館彙整）", "電子書", Platform.LINK_ONLY,
             IreadSource.BASE, emptyList(),
-            note = "連到${IreadSource.HOME_LIBRARY}的入口"
+            note = "用該館的借書證借；網站連結先開${IreadSource.HOME_LIBRARY}的入口"
         )
         val PUBU_EBOOK = Library(
-            PUBU_EBOOK_ID, "Pubu 電子書", "電子書", Platform.LINK_ONLY,
+            PUBU_EBOOK_ID, "Pubu 電子書（各館彙整）", "電子書", Platform.LINK_ONLY,
             "https://www.pubu.com.tw", emptyList(),
             linkTemplate = "https://www.pubu.com.tw/search?kw={q}",
-            note = "只能開網站查詢"
+            note = "只查有開放免登入搜尋的館（新竹縣、桃園市、苗栗縣）；宜蘭縣、澎湖縣要登入"
         )
-        val HYREAD_EBOOK = Library(
-            HYREAD_EBOOK_ID, "HyRead 電子書（各館連結）", "電子書", Platform.LINK_ONLY,
-            "https://www.hyread.com.tw", listOf(Libraries.HYREAD_APP),
-            note = "擋自動查詢，列出你勾選各館的搜尋連結"
-        )
-        val EBOOK_CARDS = listOf(NATIONAL_EBOOK, UDN_EBOOK, EBS_EBOOK, IREAD_EBOOK, PUBU_EBOOK, HYREAD_EBOOK)
+        val EBOOK_CARDS = listOf(NATIONAL_EBOOK, UDN_EBOOK, EBS_EBOOK, IREAD_EBOOK, PUBU_EBOOK)
     }
 }
