@@ -11,7 +11,7 @@
 >[!NOTE]
 >因為Hyread使用Cloudflare防護，因此目前不支援查詢
 
-透過單一App查詢台灣各圖書館館藏
+**透過單一App查詢台灣各圖書館館藏**
 
 | 圖書館 | 查詢方式 | 台灣雲端書庫 | udn | iRead | Pubu | 管理系統 |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -48,13 +48,11 @@
 
 ✅ 該館與此平台合作　❌ 沒有合作
 
-- 第三方資料與參考專案的授權見 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)
-
 ## 使用
 
 可直接下載release or 自行編譯
 
-1. 到 [Releases](https://github.com/codedolphintw/taiwan-libraries-search/releases) 下載最新的 `LibraryFinder-<版本>.apk`（有發佈版本時），或自行編譯（見下方「編譯」）。
+1. 到 [Releases](https://github.com/codedolphintw/taiwan-libraries-search/releases) 下載最新的 `LibraryFinder-<版本>.apk`（有發佈版本時），或自行編譯（見下方「[編譯](#編譯)」）。
 2. 安裝。需要 Android 10 以上；第一次安裝時，手機會要求允許「安裝不明應用程式」。
 3. 輸入書名後送出，可切換成作者、ISBN 或關鍵字查詢。每一館的結果會陸續出現，有書在架的館排在最前面。
 4. 每筆結果可按「館藏頁」開該館的書目詳情，或按「用 App 開」用館方 App 開。
@@ -63,6 +61,9 @@
 已知限制：每個館預設只顯示最相關的前 3 筆，其餘按「網站」到該館查看；彰化縣、南投縣、臺南市、連江縣、宜蘭縣、臺東縣、基隆市還沒有在手機上實測過；iRead 會對每個合作館送出請求，請不要短時間內連續查詢。
 
 ## 編譯
+
+>[!NOTE]
+>自行編譯時，新北市立圖書館的查詢key簽名金鑰請自行抓包取得，未填入將退回網頁搜尋
 
 需要 JDK 17 和 Android SDK（platform 35）。App 本身沒有第三方套件，只用系統內建的 HttpURLConnection、org.json 和 WebView。
 
@@ -104,5 +105,10 @@ ntpc.signIv=（16 個字元）
 LIVE=1 [LIVE_LIB=館代碼] [LIVE_Q=關鍵字] LC_ALL=C.UTF-8 ./gradlew :app:testDebugUnitTest
 ```
 
->[!NOTE]
->自行編譯時，新北市立圖書館的查詢key簽名金鑰請自行抓包取得，未填入將退回網頁搜尋
+## 感謝
+
+第三方資料與參考專案的授權見 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)
+
+## License
+
+[LICENSE](LICENSE)
