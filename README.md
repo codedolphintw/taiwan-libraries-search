@@ -121,3 +121,5 @@ keyPassword=你的密碼
 ## 授權
 
 [MIT License](LICENSE)
+
+第三方資料與參考專案的授權見 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)。
