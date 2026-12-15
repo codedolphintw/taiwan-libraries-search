@@ -8,6 +8,9 @@
 >禁止用於盜版或違法用途
 >請注意不要請求過於頻繁
 
+>[!NOTE]
+>因為Hyread使用Cloudflare防護，因此目前不支援查詢
+
 透過單一App查詢台灣各圖書館館藏
 
 | 圖書館 | 查詢方式 | 台灣雲端書庫 | udn | iRead | Pubu | 管理系統 |
@@ -45,10 +48,17 @@
 
 ✅ 該館與此平台合作　❌ 沒有合作
 
-- 雲林縣的 iRead 為「雲林縣鄉鎮(市)圖書館」站台。
-- 宜蘭縣、澎湖縣的 Pubu 需登入後才能搜尋。
-- 國立公共資訊圖書館在 iRead 只有「教育雲電子書」入口，限師生以教育雲端帳號登入，不是一般讀者借閱證，所以算沒有合作。
-- 資料來源：[tw-ebook-mcp](https://github.com/lunkerchen/tw-ebook-mcp)（libraries.json）、[文化部電子書計次借閱](https://ebook.moc.gov.tw/)、[台灣雲端書庫](https://event.ebookservice.tw/ranking2025/info.html)，查核日 2026-12-15。
+- 第三方資料與參考專案的授權見 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)
+
+## 使用
+
+可直接下載release or 自行編譯
+
+<pls fill this block>
+
+## 編譯
+
+<pls fill this block>
 
 >[!NOTE]
 >自行編譯時，新北市立圖書館的查詢key簽名金鑰請自行抓包取得，未填入將退回網頁搜尋
