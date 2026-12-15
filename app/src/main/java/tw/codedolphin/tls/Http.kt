@@ -1,0 +1,121 @@
+package tw.codedolphin.tls
+
+import java.io.IOException
+import java.net.CookieManager
+import java.net.CookiePolicy
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+
+class HttpException(val code: Int, msg: String) : IOException(msg)
+
+/** 一個查詢工作階段：自己保存 cookie，不和其他館混用。 */
+class HttpSession {
+    private val cookies = CookieManager(null, CookiePolicy.ACCEPT_ALL)
+
+    fun get(url: String, headers: Map<String, String> = emptyMap(), timeoutMs: Int = 15000): String =
+        request(url, "GET", null, headers, timeoutMs)
+
+    fun postJson(url: String, json: String, headers: Map<String, String> = emptyMap(), timeoutMs: Int = 20000): String =
+        request(url, "POST", json, headers + ("Content-Type" to "application/json"), timeoutMs)
+
+    fun request(url: String, method: String, body: String?, headers: Map<String, String>, timeoutMs: Int): String =
+        try {
+            requestOnce(url, method, body, headers, timeoutMs)
+        } catch (e: IOException) {
+            // Android 內建的 HTTP 會重用已被伺服器關掉的連線，第一次讀就拿到 EOFException 或
+            // 「unexpected end of stream」。換一條新連線重試一次就好（查詢都是唯讀的，重送無害）。
+            if (!isStaleConnection(e)) throw e
+            requestOnce(url, method, body, headers + ("Connection" to "close"), timeoutMs)
+        }
+
+    private fun isStaleConnection(e: Throwable): Boolean {
+        var t: Throwable? = e
+        while (t != null) {
+            if (t is java.io.EOFException) return true
+            val m = t.message.orEmpty()
+            if (m.contains("unexpected end of stream", true) || m.contains("Connection reset", true) ||
+                m.contains("Broken pipe", true)
+            ) return true
+            t = t.cause
+        }
+        return false
+    }
+
+    private fun requestOnce(url: String, method: String, body: String?, headers: Map<String, String>, timeoutMs: Int): String {
+        var current = url
+        repeat(5) {
+            val uri = URI(current)
+            val conn = URL(current).openConnection() as HttpURLConnection
+            conn.instanceFollowRedirects = false
+            conn.requestMethod = method
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.setRequestProperty("User-Agent", UA)
+            conn.setRequestProperty("Accept-Language", "zh-TW,zh;q=0.9")
+            conn.setRequestProperty("Accept", "application/json, text/html;q=0.9, */*;q=0.8")
+            // 自己要 gzip、自己解壓：Android 自動解壓時遇到「標示 gzip 但內容是空的」回應
+            // （國資圖電子書 /api/csid 就是這樣）會丟 EOFException，瀏覽器則不會。
+            conn.setRequestProperty("Accept-Encoding", "gzip")
+            for ((k, v) in headers) conn.setRequestProperty(k, v)
+            for ((k, v) in cookies.get(uri, emptyMap())) {
+                if (v.isNotEmpty()) conn.setRequestProperty(k, v.joinToString("; "))
+            }
+            if (body != null) {
+                conn.doOutput = true
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            cookies.put(uri, conn.headerFields.filterKeys { it != null })
+            if (code in 300..399 && method == "GET") {
+                val loc = conn.getHeaderField("Location") ?: throw HttpException(code, "HTTP $code")
+                current = uri.resolve(loc).toString()
+                conn.disconnect()
+                return@repeat
+            }
+            val stream = if (code >= 400) conn.errorStream else conn.inputStream
+            val raw = stream?.use { it.readBytes() } ?: ByteArray(0)
+            val text = decodeBody(raw, conn.getHeaderField("Content-Encoding"))
+            conn.disconnect()
+            if (code >= 400) throw HttpException(code, "HTTP $code")
+            return text
+        }
+        throw IOException("太多次轉址")
+    }
+
+    companion object {
+        /** 依 Content-Encoding 解壓。空內容或其實沒壓縮的內容直接當文字，不丟例外。 */
+        fun decodeBody(raw: ByteArray, encoding: String?): String {
+            if (raw.isEmpty()) return ""
+            val gz = encoding?.contains("gzip", true) == true &&
+                raw.size >= 2 && raw[0] == 0x1f.toByte() && raw[1] == 0x8b.toByte()
+            val bytes = if (gz) {
+                try {
+                    java.util.zip.GZIPInputStream(raw.inputStream()).use { it.readBytes() }
+                } catch (e: java.io.EOFException) {
+                    raw
+                }
+            } else raw
+            return bytes.toString(Charsets.UTF_8)
+        }
+
+        const val UA = "Mozilla/5.0 (Linux; Android 15; Pixel) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/131.0.0.0 Mobile Safari/537.36"
+    }
+}
+
+/** 把例外變成給人看的一句話。 */
+fun friendlyError(e: Throwable): String = when (e) {
+    is HttpException -> when (e.code) {
+        403 -> "網站拒絕自動查詢（HTTP 403）"
+        404 -> "找不到查詢頁（HTTP 404）"
+        in 500..599 -> "對方伺服器暫時故障（HTTP ${e.code}）"
+        else -> "連線錯誤（HTTP ${e.code}）"
+    }
+    is java.net.SocketTimeoutException -> "連線逾時"
+    is java.net.UnknownHostException -> "找不到網站（請檢查網路）"
+    is javax.net.ssl.SSLException -> "安全連線失敗（憑證問題）"
+    is java.net.ConnectException -> "連不上網站"
+    is java.io.EOFException -> "連線被對方中斷，請再查一次"
+    else -> e.message?.take(80) ?: e.javaClass.simpleName
+}

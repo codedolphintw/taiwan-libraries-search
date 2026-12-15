@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <queries>
+        <package android:name="com.claridy.TCLibApp" />
+        <package android:name="com.hyread.reader.v3" />
+        <package android:name="com.udn.dp.books.lib.android" />
+        <package android:name="gov.tphcc.library" />
+        <package android:name="hccc.hylib.library" />
+        <package android:name="hyweb.mobilegip.hylib_hchcc2" />
+        <package android:name="hyweb.mobilegip.hylib_kmccc" />
+        <package android:name="hyweb.mobilegip.hylib_pthg" />
+        <package android:name="hyweb.mobilegip.tpml" />
+        <package android:name="kaohsiung.hylib.library2" />
+        <package android:name="kinmen.hylib.library2" />
+        <package android:name="library.ccl.ttct" />
+        <package android:name="miaoli.hylib.library2" />
+        <package android:name="taoyuan.hylib.library2" />
+        <package android:name="tw.changhua.CHLApp" />
+        <package android:name="tw.ebookservice.voler" />
+        <package android:name="tw.edu.nlpi.reader" />
+        <package android:name="tw.tainan.tnpl.LoveReading" />
+        <package android:name="yunlin.hylib.library2" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.DeviceDefault.DayNight"
+        android:usesCleartextTraffic="false">
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter android:label="查圖書館館藏">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

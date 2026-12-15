@@ -1,0 +1,43 @@
+# Gradle / Kotlin 產生的檔案
+.gradle/
+build/
+app/build/
+.kotlin/
+app/.kotlin/
+
+# 本機設定（SDK 路徑因人而異）
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# 打包產物和簽章（金鑰絕對不能進 git）
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+
+# Python 暫存
+__pycache__/
+*.pyc
+
+# 其他金鑰／憑證／環境檔（防誤加）
+.env
+.env.*
+*.pem
+*.key
+*.p12
+id_rsa*
+id_ed25519*
+
+# 其他 Android／編輯器產物
+.cxx/
+.externalNativeBuild/
+captures/
+.vscode/
+*.log
+*.hprof
+Thumbs.db

@@ -1,0 +1,216 @@
+package tw.codedolphin.tls
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 凌網 HyLib 新版 WebPAC 的 GraphQL API（/api/HyLibWS/graphql）。
+ * 流程：先開首頁拿 HYSESSION cookie 和頁面裡的 csrfToken，之後每個 POST 都帶 X-CSRF-Token。
+ * 查詢回傳的每一列都是 key/value 清單（LayoutReturnResult）。
+ */
+class HyLibSource(private val lib: Library) {
+    private val http = HttpSession()
+    private var csrf = ""
+    private val api get() = "${lib.base}/api/HyLibWS/graphql"
+
+    private fun ensureSession() {
+        if (csrf.isNotEmpty()) return
+        val html = http.get("${lib.base}/index", mapOf("Accept" to "text/html"))
+        csrf = Regex(""""csrfToken"\s*:\s*"([^"]+)"""").find(html)?.groupValues?.get(1) ?: ""
+    }
+
+    private fun gql(op: String, query: String, variables: JSONObject, referer: String): JSONObject {
+        val body = JSONObject()
+            .put("operationName", op)
+            .put("query", query)
+            .put("variables", variables)
+        val headers = mapOf(
+            "x-csrf-token" to csrf,
+            "Referer" to referer,
+            "Origin" to originOf(lib.base)
+        )
+        // 有些館的伺服器偶爾逾時或回 5xx，重試一次
+        val text = try {
+            http.postJson(api, body.toString(), headers, timeoutMs = 25000)
+        } catch (e: java.io.IOException) {
+            val retry = e is java.net.SocketTimeoutException || e is java.net.SocketException ||
+                (e is HttpException && e.code >= 500)
+            if (!retry) throw e
+            Thread.sleep(1500)
+            http.postJson(api, body.toString(), headers, timeoutMs = 30000)
+        }
+        val json = JSONObject(text)
+        val errors = json.optJSONArray("errors")
+        if (json.isNull("data") && errors != null && errors.length() > 0) {
+            throw IllegalStateException("查詢介面回報錯誤：" + errors.optJSONObject(0)?.optString("message"))
+        }
+        return json.optJSONObject("data") ?: JSONObject()
+    }
+
+    /** 回傳（總筆數, 書目清單），每筆書目附上逐冊館藏。 */
+    fun search(q: Query, maxRecords: Int): Pair<Int?, List<Record>> {
+        ensureSession()
+        val field = Library.hylibField(q.mode)
+        val form = JSONObject()
+            .put("searchField", JSONArray().put(field))
+            .put("searchInput", JSONArray().put(q.text))
+            .put("op", JSONArray())
+            .put("keepsite", JSONArray())
+            .put("cln", JSONArray())
+            .put("queryString", "searchField=$field&searchInput=${Library.enc(q.text)}")
+            .put("pageNo", 1)
+            .put("limit", 50)
+        val data = gql(
+            "search", SEARCH_QUERY, JSONObject().put("searchForm", form),
+            lib.searchPageUrl(q)
+        )
+        val result = data.optJSONObject("search") ?: return null to emptyList()
+        val total = result.optJSONObject("info")?.optInt("total", -1)?.takeIf { it >= 0 }
+        // 伺服器的排序不是依相關度（書名完全相同的常排在很後面），所以多拿一些自己排
+        val rows = rank(rows(result), q).take(maxRecords)
+        val records = rows.mapNotNull { r ->
+            val sid = r["sid"] ?: r["id"] ?: return@mapNotNull null
+            val detail = "${lib.base}/bookDetail/$sid"
+            val isE = r["feaName"].orEmpty().contains("eresource", true)
+            var copies = if (isE) emptyList() else try {
+                holdings(sid, detail)
+            } catch (e: Exception) {
+                null
+            }
+            // 國資圖等館把電子書也列成館藏，狀態是「線上閱讀」
+            val online = copies?.filter { it.status.contains("線上") }.orEmpty()
+            val eByCopies = online.isNotEmpty() && online.size == copies?.size
+            if (online.isNotEmpty()) copies = copies?.minus(online.toSet())
+            Record(
+                title = cleanTitle(r["title"] ?: "（無題名）"),
+                author = r["author"].orEmpty(),
+                year = r["pubyear"] ?: r["pubYear"] ?: Regex("(1[89]|20)\\d{2}").find(r["imprint"].orEmpty())?.value.orEmpty(),
+                isbn = r["isbn"].orEmpty(),
+                detailUrl = detail,
+                copies = copies ?: emptyList(),
+                listCounts = if (isE) null else rowCounts(r)
+                    ?: Classifier.listCounts(r.entries.joinToString(" ") { "${it.key} : ${it.value}" }),
+                isEResource = isE || eByCopies,
+                note = when {
+                    isE || eByCopies -> "電子書／電子資源，請開館藏頁借閱"
+                    copies == null -> "逐冊狀態讀取失敗，請開館藏頁查看"
+                    copies!!.isEmpty() && rowCounts(r) == null -> "這筆目前沒有實體館藏（可能已下架或還在處理中）"
+                    else -> ""
+                }
+            )
+        }
+        return total to records
+    }
+
+    private fun holdings(sid: String, referer: String): List<Copy> {
+        val all = mutableListOf<Copy>()
+        var page = 1
+        while (page <= 3) {
+            val form = JSONObject()
+                .put("marcId", sid.toLong())
+                .put("pageNo", page)
+                .put("limit", 100)
+                .put("sort", "")
+                .put("order", "")
+                .put("keepSiteId", 0)
+                .put("canShowHoldLendAndRead", 0)
+                .put("keepSiteIdList", "")
+                .put("holdVolumnDesc", "")
+            val data = gql("getHoldByKeepSite", HOLD_QUERY, JSONObject().put("HoldForm", form), referer)
+            val res = data.optJSONObject("getHoldByKeepSite") ?: break
+            val rows = rows(res)
+            rows.forEach { all += toCopy(it) }
+            val total = res.optJSONObject("info")?.optInt("total", 0) ?: 0
+            if (rows.size < 100 || all.size >= total) break
+            page++
+        }
+        return all
+    }
+
+    private fun toCopy(r: Map<String, String>): Copy {
+        val site = r["keepSiteLabelName"] ?: r["keepsiteName"] ?: ""
+        val room = r["keepRoomLabelName"] ?: ""
+        val branch = if (room.isNotBlank() && !room.startsWith(site)) "$site／$room" else room.ifBlank { site }
+        val status = r["bookStatusLabelName"] ?: r["bookStatus"] ?: r["status"] ?: ""
+        // purposeName 常是沒翻譯的代碼（common:webpac.purpose.2），這種就不顯示
+        val usage = listOf(r["purposeName"], r["collectionDefLabelName"])
+            .firstOrNull { !it.isNullOrBlank() && !it.startsWith("common:") }.orEmpty()
+        val dueHint = r.entries.filter {
+            it.key.contains("return", true) || it.key.contains("due", true) || it.key.contains("expire", true)
+        }.joinToString(" ") { it.value }
+        val extra = r.entries.filter {
+            it.key.contains("reserv", true) || it.key.contains("read", true) || it.key.contains("note", true) ||
+                it.key.contains("remark", true)
+        }.joinToString(" ") { it.value }
+        // 有些館把預約人數放成純數字欄位
+        val holdNum = r.entries.firstOrNull {
+            (it.key.contains("reserv", true) || it.key.contains("readCount", true)) && it.value.trim().matches(Regex("\\d+"))
+        }?.value?.trim()
+        val c = Classifier.copy(branch, r["callNumber"] ?: r["callNo"] ?: "", usage, status, extra, dueHint)
+        return if (c.holds == null && holdNum != null) c.copy(holds = holdNum.toInt()) else c
+    }
+
+    companion object {
+        private const val SEARCH_QUERY =
+            "query search(\$searchForm: SearchForm) { search(Input: \$searchForm) { " +
+                "list { values { ref { key value } } } info { total } } }"
+        private const val HOLD_QUERY =
+            "query getHoldByKeepSite(\$HoldForm: HoldForm) { getHoldByKeepSite(Input: \$HoldForm) { " +
+                "list { values { ref { key value } } } info { total count } } }"
+
+        fun originOf(url: String): String {
+            val u = java.net.URI(url)
+            return "${u.scheme}://${u.host}"
+        }
+
+        fun rows(result: JSONObject): List<Map<String, String>> {
+            val values = result.optJSONObject("list")?.optJSONArray("values") ?: return emptyList()
+            val out = mutableListOf<Map<String, String>>()
+            for (i in 0 until values.length()) {
+                val ref = values.optJSONObject(i)?.optJSONArray("ref") ?: continue
+                val m = LinkedHashMap<String, String>()
+                for (j in 0 until ref.length()) {
+                    val kv = ref.optJSONObject(j) ?: continue
+                    val k = kv.optString("key")
+                    val v = if (kv.isNull("value")) "" else kv.opt("value").toString()
+                    if (k.isNotEmpty()) m[k] = v
+                }
+                out += m
+            }
+            return out
+        }
+
+        /** 搜尋結果列上的數字欄位（館藏、在架、借出、可預約、預約人數）。 */
+        fun rowCounts(r: Map<String, String>): ListCounts? {
+            fun n(k: String) = r[k]?.trim()?.toIntOrNull()
+            val total = n("holdNum") ?: return null
+            return ListCounts(total, n("onShelveNum"), n("checkoutNum"), n("allowBookingNum"), n("waitBookingNum"))
+        }
+
+        private fun norm(t: String) = t.replace(Regex("<[^>]+>|&[a-z]+;|[\\s\\p{P}\\p{S}]"), "")
+            .replace('臺', '台').lowercase()
+
+        /** 依相關度排序：書名完全相同 > 開頭相同 > 包含；同級時紙本優先、館藏多的優先。 */
+        fun rank(rows: List<Map<String, String>>, q: Query): List<Map<String, String>> {
+            if (q.mode == SearchMode.ISBN) return rows
+            val key = norm(q.text)
+            return rows.withIndex().sortedWith(compareBy<IndexedValue<Map<String, String>>>({ (_, r) ->
+                val title = r["title"].orEmpty()
+                val main = norm(title.split(" : ", " = ", " / ", "：")[0])
+                val full = norm(title)
+                val au = norm(r["author"].orEmpty())
+                when {
+                    main == key -> 0
+                    main.startsWith(key) -> 1
+                    q.mode == SearchMode.AUTHOR && au.contains(key) -> 1
+                    full.contains(key) -> 2
+                    else -> 3
+                }
+            }, { if (it.value["feaName"].orEmpty().contains("eresource", true)) 1 else 0 },
+                { -(it.value["holdNum"]?.toIntOrNull() ?: 0) }, { it.index })).map { it.value }
+        }
+
+        fun cleanTitle(t: String) = EbookSources.unescape(t.replace(Regex("<[^>]+>"), "")).replace(Regex("\\s+"), " ")
+            .trim().removeSuffix("/").trim()
+    }
+}

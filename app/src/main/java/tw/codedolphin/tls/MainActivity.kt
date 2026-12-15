@@ -1,0 +1,583 @@
+package tw.codedolphin.tls
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+
+class MainActivity : Activity() {
+
+    private lateinit var engine: SearchEngine
+    private lateinit var input: EditText
+    private lateinit var modes: RadioGroup
+    private lateinit var searchBtn: Button
+    private lateinit var progress: TextView
+    private lateinit var resultsBox: LinearLayout
+    private lateinit var scroll: ScrollView
+
+    private val results = mutableListOf<LibraryResult>()
+    private val expanded = mutableSetOf<String>()
+    private var running = false
+    private var expectedJobs = 0
+    private var lastQuery: Query? = null
+
+    private val prefs by lazy { getSharedPreferences("settings", Context.MODE_PRIVATE) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val root = FrameLayout(this)
+        // 背景 WebView 放最底層，上面蓋不透明的介面
+        val webHost = FrameLayout(this)
+        root.addView(webHost, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(themeColor(android.R.attr.colorBackground))
+            isClickable = true
+        }
+        root.addView(content, FrameLayout.LayoutParams(MATCH, MATCH))
+        setContentView(root)
+
+        content.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
+        engine = SearchEngine(WebScraper(this, webHost))
+
+        // 標題列
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(8), dp(4))
+        }
+        top.addView(TextView(this).apply {
+            text = "全台圖書館館藏查詢"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTypeface(typeface, Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        top.addView(smallButton("選擇圖書館") { showLibraryPicker() })
+        content.addView(top)
+
+        // 搜尋列
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+        input = EditText(this).apply {
+            hint = "書名、作者或 ISBN"
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setOnEditorActionListener { _, actionId, event ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH ||
+                    (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+                ) {
+                    startSearch(); true
+                } else false
+            }
+        }
+        bar.addView(input, LinearLayout.LayoutParams(0, WRAP, 1f))
+        searchBtn = Button(this).apply {
+            text = "查詢"
+            setOnClickListener { if (running) stopSearch() else startSearch() }
+        }
+        bar.addView(searchBtn)
+        content.addView(bar)
+
+        modes = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+        SearchMode.values().forEachIndexed { i, m ->
+            modes.addView(RadioButton(this).apply {
+                id = 1000 + i
+                text = m.label
+            })
+        }
+        modes.check(1000 + prefs.getInt("mode", 0).coerceIn(0, SearchMode.values().size - 1))
+        content.addView(HorizontalScrollView(this).apply { addView(modes) })
+
+        progress = TextView(this).apply {
+            setPadding(dp(16), dp(4), dp(16), dp(4))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            text = "已選 ${selectedIds().size} 個來源。結果依「有書在架」優先排序。"
+        }
+        content.addView(progress)
+
+        resultsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, dp(10), dp(24))
+        }
+        scroll = ScrollView(this).apply { addView(resultsBox) }
+        content.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        // 從其他 App 分享文字進來就直接查
+        intent?.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let {
+            input.setText(it.trim().take(100)); startSearch()
+        }
+    }
+
+    override fun onDestroy() {
+        engine.cancel()
+        super.onDestroy()
+    }
+
+    // ---------- 查詢 ----------
+
+    private fun currentMode(): SearchMode {
+        val idx = (modes.checkedRadioButtonId - 1000).coerceIn(0, SearchMode.values().size - 1)
+        return SearchMode.values()[idx]
+    }
+
+    private fun startSearch() {
+        val text = input.text.toString().trim()
+        if (text.isEmpty()) return
+        var mode = currentMode()
+        val digits = text.replace("-", "").replace(" ", "")
+        if (Regex("^(\\d{9}[\\dXx]|\\d{13})$").matches(digits)) {
+            mode = SearchMode.ISBN
+            modes.check(1000 + SearchMode.ISBN.ordinal)
+        }
+        prefs.edit().putInt("mode", mode.ordinal).apply()
+        val q = Query(if (mode == SearchMode.ISBN) digits else text, mode)
+        lastQuery = q
+
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
+        input.clearFocus()
+
+        val ids = selectedIds()
+        val libs = Libraries.ALL.filter { it.id in ids }
+        val cards = ids.filter { it in EBOOK_CARD_IDS }.toSet()
+        results.clear(); expanded.clear()
+        expectedJobs = libs.size + cards.size
+        if (expectedJobs == 0) {
+            progress.text = "還沒選任何圖書館，請按右上角「選擇圖書館」。"
+            render(); return
+        }
+        running = true
+        searchBtn.text = "停止"
+        updateProgress()
+        render()
+        engine.search(q, libs, cards, onResult = { r ->
+            results += r
+            updateProgress()
+            render()
+        }, onDone = {
+            running = false
+            searchBtn.text = "查詢"
+            updateProgress()
+        })
+    }
+
+    private fun stopSearch() {
+        engine.cancel()
+        running = false
+        searchBtn.text = "查詢"
+        updateProgress()
+    }
+
+    private fun updateProgress() {
+        val withBooks = results.count { r -> r.records.any { it.summary.onShelf > 0 || (it.copies.isEmpty() && (it.listCounts?.available ?: 0) > 0) } }
+        val failed = results.count { it.error != null }
+        val head = if (running) "查詢中… 已完成 ${results.size}/$expectedJobs" else "完成 ${results.size}/$expectedJobs"
+        progress.text = buildString {
+            append(head)
+            append("。$withBooks 館有書在架")
+            if (failed > 0) append("，$failed 館查詢失敗")
+            append("。")
+        }
+    }
+
+    // ---------- 畫面 ----------
+
+    private fun render() {
+        resultsBox.removeAllViews()
+        val sorted = results.sortedWith(compareBy<LibraryResult> { it.rank }.thenBy { Libraries.ALL.indexOfFirst { l -> l.id == it.library.id } })
+        for (r in sorted) resultsBox.addView(card(r))
+    }
+
+    private fun card(r: LibraryResult): View {
+        val lib = r.library
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(0x1A808080)
+            }
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }
+        }
+
+        // 館名列
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(TextView(this).apply {
+            text = lib.name
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTypeface(typeface, Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val app = installedApp(lib.appPackages)
+        if (app != null) head.addView(smallButton("開 App") { launchApp(app) })
+        r.searchUrl?.let { url -> head.addView(smallButton("網站") { openUrl(url) }) }
+        card.addView(head)
+
+        val sub = mutableListOf(lib.region)
+        if (r.totalHits != null && r.records.isNotEmpty()) {
+            sub += if (r.totalHits > r.records.size) "共 ${r.totalHits} 筆，顯示前 ${r.records.size} 筆" else "共 ${r.totalHits} 筆"
+        }
+        if (r.viaWebView) sub += "網頁讀取"
+        if (lib.note.isNotEmpty()) sub += lib.note
+        card.addView(muted(sub.joinToString("・")))
+
+        when {
+            r.error != null -> {
+                card.addView(colored("查詢失敗：${r.error}。可以按「網站」自己查。", RED))
+            }
+            r.linkOnly && lib.id !in EBOOK_CARD_IDS -> {
+                card.addView(body("這個館沒辦法自動讀取館藏，按「網站」會直接開該館的查詢結果。"))
+            }
+            lib.id !in EBOOK_CARD_IDS && r.records.isEmpty() -> {
+                card.addView(body("沒有找到符合的館藏。"))
+            }
+        }
+
+        for ((i, rec) in r.records.withIndex()) {
+            if (i > 0) card.addView(divider())
+            card.addView(recordView(r, rec, "${lib.id}#$i"))
+        }
+
+        if (r.ebooks.isNotEmpty() || r.ebookErrors.isNotEmpty()) {
+            card.addView(divider())
+            card.addView(TextView(this).apply {
+                text = if (lib.id in EBOOK_CARD_IDS) "電子書" else "電子版（用這館的借書證）"
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, dp(4), 0, dp(2))
+            })
+            if (lib.id in EBOOK_CARD_IDS && r.ebooks.isEmpty() && r.error == null) card.addView(body("沒有找到。"))
+            for (e in r.ebooks) card.addView(ebookView(e))
+            for (err in r.ebookErrors) card.addView(muted(err))
+        }
+        return card
+    }
+
+    private fun recordView(r: LibraryResult, rec: Record, key: String): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(4)) }
+        box.addView(TextView(this).apply {
+            text = rec.title.ifBlank { "（無書名）" }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 3
+        })
+        val meta = listOf(rec.author, rec.year).filter { it.isNotBlank() }.joinToString("・")
+        if (meta.isNotEmpty()) box.addView(muted(meta))
+
+        box.addView(TextView(this).apply {
+            text = statusLine(rec)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        if (rec.note.isNotEmpty()) box.addView(muted(rec.note))
+
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        buttons.addView(smallButton("館藏頁") { openUrl(rec.detailUrl) })
+        val app = installedApp(r.library.appPackages)
+        if (app != null) buttons.addView(smallButton("用 App 開") { launchApp(app, rec.detailUrl) })
+        else if (r.library.appPackages.isNotEmpty()) buttons.addView(smallButton("下載館方 App") { openStore(r.library.appPackages.first()) })
+        if (rec.copies.isNotEmpty()) {
+            val isOpen = key in expanded
+            buttons.addView(smallButton(if (isOpen) "收起明細" else "${rec.copies.size} 冊明細") {
+                if (!expanded.remove(key)) expanded += key
+                render()
+            })
+        }
+        box.addView(HorizontalScrollView(this).apply { addView(buttons) })
+
+        if (key in expanded) {
+            val sorted = rec.copies.sortedBy { it.category.ordinal }
+            for (c in sorted) box.addView(copyView(c))
+        }
+        return box
+    }
+
+    private fun statusLine(rec: Record): CharSequence {
+        val s = rec.summary
+        val sb = SpannableStringBuilder()
+        fun chip(t: String, color: Int) {
+            if (sb.isNotEmpty()) sb.append("   ")
+            val start = sb.length
+            sb.append("● ").append(t)
+            sb.setSpan(ForegroundColorSpan(color), start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(StyleSpan(Typeface.BOLD), start + 2, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (rec.copies.isNotEmpty()) {
+            if (s.onShelf > 0) chip("在架可借 ${s.onShelf}", GREEN)
+            if (s.inLibraryOnly > 0) chip("限館內 ${s.inLibraryOnly}", BLUE)
+            if (s.checkedOut > 0) {
+                val due = s.earliestDue?.let { "，最快 ${fmtDue(it)} 到期" } ?: ""
+                val od = if (s.overdue > 0) "，${s.overdue} 冊逾期" else ""
+                chip("借出 ${s.checkedOut}$due$od", ORANGE)
+            }
+            if (s.unavailable > 0) chip("暫時借不到 ${s.unavailable}", RED)
+            if (s.unknown > 0) chip("狀態不明 ${s.unknown}", GREY)
+            if (s.onShelf == 0 && s.reservable) {
+                chip("可預約" + (s.holds?.let { "（$it 人排隊）" } ?: ""), PURPLE)
+            } else if (s.holds != null && s.holds > 0) {
+                chip("預約 ${s.holds} 人", PURPLE)
+            }
+        } else {
+            val c = rec.listCounts
+            if (c != null) {
+                c.available?.let { chip("可借 $it", if (it > 0) GREEN else GREY) }
+                c.checkedOut?.let { if (it > 0) chip("外借 $it", ORANGE) }
+                c.total?.let { chip("館藏 $it 冊", GREY) }
+                c.reservable?.let { if (it > 0) chip("可預約", PURPLE) }
+                c.holds?.let { if (it > 0) chip("預約 $it 人", PURPLE) }
+            }
+        }
+        if (rec.isEResource) chip("電子資源", TEAL)
+        if (sb.isEmpty()) sb.append(if (rec.note.startsWith("這筆目前沒有實體館藏")) "沒有實體館藏" else "沒讀到館藏狀態，請開館藏頁查看")
+        return sb
+    }
+
+    private fun fmtDue(d: LocalDate): String {
+        val days = ChronoUnit.DAYS.between(LocalDate.now(), d)
+        val md = d.format(DateTimeFormatter.ofPattern("M/d"))
+        return if (days <= 14) "$md（$days 天後）" else md
+    }
+
+    private fun copyView(c: Copy): View {
+        val color = when (c.category) {
+            Category.ON_SHELF -> GREEN
+            Category.IN_LIBRARY_ONLY -> BLUE
+            Category.CHECKED_OUT -> ORANGE
+            Category.UNAVAILABLE -> RED
+            Category.UNKNOWN -> GREY
+        }
+        val sb = SpannableStringBuilder("● ")
+        sb.setSpan(ForegroundColorSpan(color), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.append(c.branch.ifBlank { "（館別不明）" }).append("｜")
+        val st = sb.length
+        sb.append(c.status.ifBlank { "?" })
+        sb.setSpan(StyleSpan(Typeface.BOLD), st, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (c.usage.isNotBlank()) sb.append("｜").append(c.usage)
+        if (c.callNo.isNotBlank()) sb.append("\n    ").append(c.callNo)
+        return TextView(this).apply {
+            text = sb
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(4), dp(3), 0, dp(3))
+            setTextIsSelectable(true)
+        }
+    }
+
+    private fun ebookView(e: EbookItem): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val color = when (e.available) { true -> GREEN; false -> ORANGE; null -> GREY }
+        val sb = SpannableStringBuilder("● ")
+        sb.setSpan(ForegroundColorSpan(color), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val st = sb.length
+        sb.append(e.platform)
+        sb.setSpan(StyleSpan(Typeface.BOLD), st, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.append("｜").append(e.title)
+        if (e.author.isNotBlank()) sb.append("／").append(e.author)
+        sb.append("\n    ").append(e.availability)
+        row.addView(TextView(this).apply {
+            text = sb
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        if (e.holders.isEmpty()) {
+            row.addView(smallButton("開啟") { openUrl(e.url) })
+            installedApp(e.appPackages)?.let { pkg -> row.addView(smallButton("App") { launchApp(pkg, e.url) }) }
+            row.setPadding(0, dp(3), 0, dp(3))
+            return row
+        }
+        // 平台卡片：書名下面一館一行，各自開該館的書頁
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(3), 0, dp(3)) }
+        box.addView(row)
+        val app = installedApp(e.appPackages)
+        for (h in e.holders) {
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), 0, 0, 0)
+            }
+            val c = when (h.available) { true -> GREEN; false -> ORANGE; null -> GREY }
+            val t = SpannableStringBuilder("・").append(h.library).append("：").append(h.availability)
+            t.setSpan(ForegroundColorSpan(c), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            line.addView(TextView(this).apply {
+                text = t
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            line.addView(smallButton("開啟") { openUrl(h.url) })
+            app?.let { pkg -> line.addView(smallButton("App") { launchApp(pkg, h.url) }) }
+            box.addView(line)
+        }
+        return box
+    }
+
+    // ---------- 設定：選圖書館 ----------
+
+    private fun selectedIds(): Set<String> {
+        val saved = prefs.getStringSet("libraries", null)?.toSet() ?: return Libraries.defaultSelection
+        // 舊版存的選擇沒有後來加的平台卡片，第一次補上
+        if (!prefs.getBoolean("ebookCardsAdded2", false)) {
+            val merged = saved + UDN_EBOOK_ID + EBS_EBOOK_ID + IREAD_EBOOK_ID + PUBU_EBOOK_ID
+            prefs.edit().putStringSet("libraries", merged + HYREAD_EBOOK_ID)
+                .putBoolean("ebookCardsAdded2", true).putBoolean("ebookCardsAdded3", true).apply()
+            return merged + HYREAD_EBOOK_ID
+        }
+        if (!prefs.getBoolean("ebookCardsAdded3", false)) {
+            val merged = (prefs.getStringSet("libraries", null)?.toSet() ?: saved) + HYREAD_EBOOK_ID
+            prefs.edit().putStringSet("libraries", merged).putBoolean("ebookCardsAdded3", true).apply()
+            return merged
+        }
+        return saved
+    }
+
+    private fun showLibraryPicker() {
+        val all = SearchEngine.EBOOK_CARDS + Libraries.ALL
+        val labels = all.map { l ->
+            val how = when {
+                l.id in EBOOK_CARD_IDS -> "電子書"
+                l.platform == Platform.HYLIB || l.platform == Platform.NTL_CIS || l.platform == Platform.PRIMO || l.id == "ntpc" -> "直接查詢"
+                l.platform == Platform.MIRACLE_RWD -> "網頁讀取"
+                l.id == "klccab" -> "直接查詢"
+                l.platform == Platform.CFM -> "直接查詢，未實測"
+                else -> "只開網站"
+            }
+            "${l.name}（$how）"
+        }.toTypedArray()
+        val sel = selectedIds()
+        val checked = all.map { it.id in sel }.toBooleanArray()
+        AlertDialog.Builder(this)
+            .setTitle("要查哪些圖書館")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton("儲存") { _, _ ->
+                val ids = all.filterIndexed { i, _ -> checked[i] }.map { it.id }.toSet()
+                prefs.edit().putStringSet("libraries", ids).apply()
+                if (!running) progress.text = "已選 ${ids.size} 個來源。"
+            }
+            .setNeutralButton("恢復預設") { _, _ ->
+                prefs.edit().remove("libraries").apply()
+                if (!running) progress.text = "已恢復預設（公共圖書館＋電子書平台，不含大學）。"
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    // ---------- 跳轉 ----------
+
+    private fun installedApp(pkgs: List<String>): String? =
+        pkgs.firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
+
+    /** 先試著讓 App 直接開這個網址（App 有支援連結時會到書目頁），不行就開 App 首頁。 */
+    private fun launchApp(pkg: String, url: String? = null) {
+        if (url != null) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(pkg))
+                return
+            } catch (_: ActivityNotFoundException) {
+            }
+        }
+        val i = packageManager.getLaunchIntentForPackage(pkg)
+        if (i != null) {
+            startActivity(i)
+            if (url != null) Toast.makeText(this, "已開啟館方 App，請在 App 內搜尋這本書", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "找不到可以開網頁的 App", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openStore(pkg: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")))
+        } catch (_: ActivityNotFoundException) {
+            openUrl("https://play.google.com/store/apps/details?id=$pkg")
+        }
+    }
+
+    // ---------- 小工具 ----------
+
+    private fun smallButton(label: String, onClick: () -> Unit) = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+        text = label
+        isAllCaps = false
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        minWidth = 0; minimumWidth = 0
+        minHeight = dp(36); minimumHeight = dp(36)
+        setPadding(dp(10), 0, dp(10), 0)
+        setOnClickListener { onClick() }
+    }
+
+    private fun body(t: String) = TextView(this).apply {
+        text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(0, dp(4), 0, dp(2))
+    }
+
+    private fun muted(t: String) = TextView(this).apply {
+        text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); alpha = 0.7f
+    }
+
+    private fun colored(t: String, c: Int) = body(t).apply { setTextColor(c) }
+
+    private fun divider() = View(this).apply {
+        setBackgroundColor(0x33808080)
+        layoutParams = LinearLayout.LayoutParams(MATCH, dp(1)).apply { topMargin = dp(6); bottomMargin = dp(2) }
+    }
+
+    private fun themeColor(attr: Int): Int {
+        val a = obtainStyledAttributes(intArrayOf(attr))
+        val c = a.getColor(0, Color.WHITE)
+        a.recycle()
+        return c
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        private val GREEN = Color.rgb(0x2E, 0xA0, 0x43)
+        private val BLUE = Color.rgb(0x1E, 0x88, 0xE5)
+        private val ORANGE = Color.rgb(0xF5, 0x7C, 0x00)
+        private val RED = Color.rgb(0xE5, 0x39, 0x35)
+        private val PURPLE = Color.rgb(0x8E, 0x24, 0xAA)
+        private val TEAL = Color.rgb(0x00, 0x89, 0x7B)
+        private val GREY = Color.rgb(0x90, 0x90, 0x90)
+    }
+}
