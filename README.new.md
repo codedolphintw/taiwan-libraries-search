@@ -54,11 +54,55 @@
 
 可直接下載release or 自行編譯
 
-<pls fill this block>
+1. 到 [Releases](https://github.com/codedolphintw/taiwan-libraries-search/releases) 下載最新的 `LibraryFinder-<版本>.apk`（有發佈版本時），或自行編譯（見下方「編譯」）。
+2. 安裝。需要 Android 10 以上；第一次安裝時，手機會要求允許「安裝不明應用程式」。
+3. 輸入書名後送出，可切換成作者、ISBN 或關鍵字查詢。每一館的結果會陸續出現，有書在架的館排在最前面。
+4. 每筆結果可按「館藏頁」開該館的書目詳情，或按「用 App 開」用館方 App 開。
+5. 右上角「選擇圖書館」可以勾選要查的館，設定會記住；大學圖書館和師大預設不勾。也可以從其他 App 用「分享」把書名傳進來直接查。
+
+已知限制：每個館預設只顯示最相關的前 3 筆，其餘按「網站」到該館查看；彰化縣、南投縣、臺南市、連江縣、宜蘭縣、臺東縣、基隆市還沒有在手機上實測過；iRead 會對每個合作館送出請求，請不要短時間內連續查詢。
 
 ## 編譯
 
-<pls fill this block>
+需要 JDK 17 和 Android SDK（platform 35）。App 本身沒有第三方套件，只用系統內建的 HttpURLConnection、org.json 和 WebView。
+
+```
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+**正式版（release）**：要用自己的簽章金鑰，金鑰遺失就不能再更新同一個 App，請另外備份。
+
+1. 產生金鑰（只做一次）：
+
+```
+keytool -genkeypair -keystore release.jks -alias tls -keyalg RSA -keysize 2048 -validity 10000
+```
+
+2. 在專案根目錄建立 `keystore.properties`（已列在 `.gitignore`，不會進 git）：
+
+```
+storeFile=release.jks
+storePassword=你的密碼
+keyAlias=tls
+keyPassword=你的密碼
+```
+
+3. 執行 `./gradlew :app:assembleRelease`，產出在 `app/build/outputs/apk/release/app-release.apk`。沒有 `keystore.properties` 時會產生未簽章的 `app-release-unsigned.apk`。
+
+**新北市直連**：在專案根目錄的 `local.properties`（不進 git）填入簽章常數，沒填會自動改用背景網頁讀取：
+
+```
+ntpc.signKey=（16 個字元）
+ntpc.signIv=（16 個字元）
+```
+
+**GitHub Actions**：`.github/workflows/release.yml` 在推 `v*` 標籤或手動執行時，會跑測試、編簽章版 APK、驗簽並建立 GitHub Release。fork 後要在 Settings → Secrets and variables → Actions 設定 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`（選填 `NTPC_SIGN_KEY`、`NTPC_SIGN_IV`）。`tools/new-keystore.ps1` 可產生隨機金鑰並逐一印出這些值。
+
+**連線實測**（沒設 `LIVE=1` 會自動跳過）：
+
+```
+LIVE=1 [LIVE_LIB=館代碼] [LIVE_Q=關鍵字] LC_ALL=C.UTF-8 ./gradlew :app:testDebugUnitTest
+```
 
 >[!NOTE]
 >自行編譯時，新北市立圖書館的查詢key簽名金鑰請自行抓包取得，未填入將退回網頁搜尋
