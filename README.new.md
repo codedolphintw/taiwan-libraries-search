@@ -1,7 +1,7 @@
 # Taiwan Libraries Search
 
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
-![README](https://img.shields.io/badge/README-Chinese-green)(README.md)
+[![README](https://img.shields.io/badge/README-Chinese-green)](README.md)
 ![Platform](https://img.shields.io/badge/Platform-Android-lightgrey)
 
 >[!IMPORTANT]
