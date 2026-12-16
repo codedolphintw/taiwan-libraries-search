@@ -25,10 +25,10 @@ class HttpSession {
     fun request(url: String, method: String, body: String?, headers: Map<String, String>, timeoutMs: Int): String =
         try {
             try {
-                requestOnce(url, method, body, headers, timeoutMs)
+                requestWithDnsRetry(url, method, body, headers, timeoutMs, tls12 = false)
             } catch (e: SSLHandshakeException) {
                 // 有些館的伺服器（國立臺灣圖書館 cis2.ntl.edu.tw）收到 TLS 1.3 的連線開頭就直接中斷，只能用 TLS 1.2
-                requestOnce(url, method, body, headers, timeoutMs, tls12 = true)
+                requestWithDnsRetry(url, method, body, headers, timeoutMs, tls12 = true)
             }
         } catch (e: IOException) {
             // Android 內建的 HTTP 會重用已被伺服器關掉的連線，第一次讀就拿到 EOFException 或
@@ -36,6 +36,25 @@ class HttpSession {
             if (!isStaleConnection(e)) throw e
             requestOnce(url, method, body, headers + ("Connection" to "close"), timeoutMs)
         }
+
+    /**
+     * 域名解析偶爾失敗（高雄 ksml.edu.tw 只有一台自己網域內的 NS，手機的 DNS 快取過期時會逾時，
+     * 表現成 UnknownHostException「找不到網站」）。隔一下重試兩次，通常第二次就解析得到。
+     */
+    private fun requestWithDnsRetry(
+        url: String, method: String, body: String?, headers: Map<String, String>, timeoutMs: Int, tls12: Boolean
+    ): String {
+        var last: java.net.UnknownHostException? = null
+        repeat(3) { attempt ->
+            try {
+                return requestOnce(url, method, body, headers, timeoutMs, tls12)
+            } catch (e: java.net.UnknownHostException) {
+                last = e
+                if (attempt < 2) Thread.sleep(700L * (attempt + 1))
+            }
+        }
+        throw last ?: java.net.UnknownHostException(url)
+    }
 
     private fun isStaleConnection(e: Throwable): Boolean {
         var t: Throwable? = e
