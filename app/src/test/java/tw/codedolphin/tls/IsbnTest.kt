@@ -14,6 +14,8 @@ class IsbnTest {
         // 多個 ISBN 取第一個；檢查碼錯的略過；全都不是 ISBN 就原樣保留
         assertEquals("9789863190745", Isbn.normalize("9789863190745 ; 9789863190103"))
         assertEquals("9789863190745", Isbn.normalize("9789863190000 ; 9789863190745"))
+        // 沒有分隔、首尾相連的多個 ISBN（嘉義市）
+        assertEquals("9786267757857", Isbn.normalize("9786267757857626775785497862677577586267757757"))
         assertEquals("不是ISBN", Isbn.normalize("不是ISBN"))
         assertEquals("", Isbn.normalize("  "))
     }

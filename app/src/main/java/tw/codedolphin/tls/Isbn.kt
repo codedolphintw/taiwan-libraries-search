@@ -17,6 +17,13 @@ object Isbn {
             }
             if (v != null) return v
         }
+        // 嘉義市把多個 ISBN 首尾相連、沒有分隔（97862677578576267757854978…）：從 978／979 開頭找第一個過檢查碼的 13 碼
+        val digits = s.filter { it.isDigit() }
+        for (i in 0..(digits.length - 13)) {
+            if (!digits.startsWith("978", i) && !digits.startsWith("979", i)) continue
+            val c = digits.substring(i, i + 13)
+            if (check13(c)) return c
+        }
         return s
     }
 
