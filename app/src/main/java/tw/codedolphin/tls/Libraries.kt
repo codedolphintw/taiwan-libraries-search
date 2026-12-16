@@ -39,7 +39,7 @@ data class Library(
             Platform.HYLIB -> "$base/search?searchField=${hylibField(q.mode)}&searchInput=$kw"
             Platform.MIRACLE_RWD ->
                 "$base/searchResult?m=ss&keyword=$kw&start=1&rows=10&facet=true&lang=zh_TW&type=1"
-            Platform.CFM -> "$base/search.cfm?m=ss&k0=$kw&t0=k&c0=and"
+            Platform.CFM -> "$base/search.cfm?m=ss&k0=$kw&t0=k&c0=and&s0=0&w=0"
             Platform.NTL_CIS -> NtlSource(this).searchUrl(q)
             Platform.PRIMO, Platform.LINK_ONLY -> (linkTemplate ?: base).replace("{q}", kw)
         }
@@ -102,9 +102,8 @@ object Libraries {
             "https://library.toread.bocach.gov.tw/webpac_rwd", listOf("tw.changhua.CHLApp"),
             null, "chc" to "chc",
             note = "webpac_rwd 查詢系統，直接讀取依基隆格式寫成、尚未實測"),
-        Library("nthcc", "南投縣公共圖書館", "中部", Platform.CFM,
-            "https://webpac.nthcc.gov.tw/webpac", emptyList(), null, "ntc" to "ntc",
-            note = "舊版查詢系統，直接讀取依基隆格式寫成、尚未實測"),
+        hylib("nthcc", "南投縣公共圖書館", "中部", "https://webpac.nthcc.gov.tw",
+            eb = "ntc" to "ntc", note = "原舊版 CFM 網址已失效，改為 HyLib（2026-12-16 實測）"),
         hylib("ylccb", "雲林縣公共圖書館", "中部", "https://webpacx.ylccb.gov.tw",
             listOf("yunlin.hylib.library2"), "yunlin", "ylc" to "ylc"),
         hylib("chiayi", "嘉義市立圖書館", "南部", "https://webpacx.chiayi.gov.tw",

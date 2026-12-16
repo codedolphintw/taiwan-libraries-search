@@ -6,6 +6,9 @@ import java.net.CookiePolicy
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLSocketFactory
 
 class HttpException(val code: Int, msg: String) : IOException(msg)
 
@@ -21,7 +24,12 @@ class HttpSession {
 
     fun request(url: String, method: String, body: String?, headers: Map<String, String>, timeoutMs: Int): String =
         try {
-            requestOnce(url, method, body, headers, timeoutMs)
+            try {
+                requestOnce(url, method, body, headers, timeoutMs)
+            } catch (e: SSLHandshakeException) {
+                // 有些館的伺服器（國立臺灣圖書館 cis2.ntl.edu.tw）收到 TLS 1.3 的連線開頭就直接中斷，只能用 TLS 1.2
+                requestOnce(url, method, body, headers, timeoutMs, tls12 = true)
+            }
         } catch (e: IOException) {
             // Android 內建的 HTTP 會重用已被伺服器關掉的連線，第一次讀就拿到 EOFException 或
             // 「unexpected end of stream」。換一條新連線重試一次就好（查詢都是唯讀的，重送無害）。
@@ -42,11 +50,12 @@ class HttpSession {
         return false
     }
 
-    private fun requestOnce(url: String, method: String, body: String?, headers: Map<String, String>, timeoutMs: Int): String {
+    private fun requestOnce(url: String, method: String, body: String?, headers: Map<String, String>, timeoutMs: Int, tls12: Boolean = false): String {
         var current = url
         repeat(5) {
             val uri = URI(current)
             val conn = URL(current).openConnection() as HttpURLConnection
+            if (tls12 && conn is HttpsURLConnection) conn.sslSocketFactory = Tls12Factory
             conn.instanceFollowRedirects = false
             conn.requestMethod = method
             conn.connectTimeout = timeoutMs
@@ -102,6 +111,23 @@ class HttpSession {
         const val UA = "Mozilla/5.0 (Linux; Android 15; Pixel) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/131.0.0.0 Mobile Safari/537.36"
     }
+}
+
+/** 只開 TLS 1.2 的 socket：包住系統預設的工廠，建好 socket 後限制協定版本。 */
+private object Tls12Factory : SSLSocketFactory() {
+    private val d = SSLSocketFactory.getDefault() as SSLSocketFactory
+    private fun <T : java.net.Socket> T.v12(): T {
+        (this as? javax.net.ssl.SSLSocket)?.enabledProtocols = arrayOf("TLSv1.2")
+        return this
+    }
+    override fun getDefaultCipherSuites(): Array<String> = d.defaultCipherSuites
+    override fun getSupportedCipherSuites(): Array<String> = d.supportedCipherSuites
+    override fun createSocket() = d.createSocket().v12()
+    override fun createSocket(s: java.net.Socket, host: String, port: Int, autoClose: Boolean) = d.createSocket(s, host, port, autoClose).v12()
+    override fun createSocket(host: String, port: Int) = d.createSocket(host, port).v12()
+    override fun createSocket(host: String, port: Int, la: java.net.InetAddress, lp: Int) = d.createSocket(host, port, la, lp).v12()
+    override fun createSocket(host: java.net.InetAddress, port: Int) = d.createSocket(host, port).v12()
+    override fun createSocket(a: java.net.InetAddress, port: Int, la: java.net.InetAddress, lp: Int) = d.createSocket(a, port, la, lp).v12()
 }
 
 /** 把例外變成給人看的一句話。 */

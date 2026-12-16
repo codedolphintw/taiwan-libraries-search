@@ -13,9 +13,17 @@ class CfmSource(private val lib: Library) {
     private val base = lib.base.trimEnd('/')
 
     fun search(q: Query, maxRecords: Int): Pair<Int?, List<Record>> {
-        val html = http.get(searchUrl(q, 50), timeoutMs = 30000)
-        val (total, hits) = parseSearch(html)
-        if (hits.isEmpty() && total == null) throw IllegalStateException("搜尋頁格式不符")
+        var html = http.get(searchUrl(q, 50), timeoutMs = 30000)
+        var (total, hits) = parseSearch(html)
+        // 指定欄位（書名、作者、ISBN）的查詢要走進階查詢 m=as；少數館（連江）不接受，沒結果時退回關鍵字查詢
+        if (hits.isEmpty() && total == null && q.mode != SearchMode.KEYWORD) {
+            html = http.get(searchUrl(q, 50, advanced = false), timeoutMs = 30000)
+            parseSearch(html).let { total = it.first; hits = it.second }
+        }
+        if (hits.isEmpty() && total == null) {
+            if (html.contains("無符合館藏資料")) return null to emptyList()
+            throw IllegalStateException("搜尋頁格式不符")
+        }
         val top = HyLibSource.rank(hits, q).take(maxRecords)
         val records = top.map { h ->
             val mid = h["mid"].orEmpty()
@@ -46,8 +54,12 @@ class CfmSource(private val lib: Library) {
         return total to records
     }
 
-    fun searchUrl(q: Query, listNum: Int = 10): String =
-        "$base/search.cfm?m=ss&k0=${Library.enc(q.text)}&t0=${field(q.mode)}&c0=and&list_num=$listNum&current_page=1"
+    /** advanced：指定欄位的查詢用 m=as（m=ss 的單一查詢只認關鍵字，t/a/i 會回「無符合館藏資料」）。 */
+    fun searchUrl(q: Query, listNum: Int = 10, advanced: Boolean = true): String {
+        val m = if (advanced && q.mode != SearchMode.KEYWORD) "as" else "ss"
+        val t0 = if (m == "as") field(q.mode) else "k"
+        return "$base/search.cfm?m=$m&k0=${Library.enc(q.text)}&t0=$t0&c0=and&s0=0&w=0&list_num=$listNum&current_page=1"
+    }
 
     fun detailUrl(mid: String) = "$base/content.cfm?mid=$mid"
 
@@ -59,7 +71,7 @@ class CfmSource(private val lib: Library) {
         )
         val first = page(1)
         val rows = parseItems(first).toMutableList()
-        if (rows.isEmpty() && !first.contains("list_border")) throw IllegalStateException("書目頁格式不符")
+        if (rows.isEmpty() && tableStart(first) < 0) throw IllegalStateException("書目頁格式不符")
         val last = lastPage(first).coerceAtMost(15)
         for (n in 2..last) rows += parseItems(page(n))
         return rows
@@ -78,7 +90,8 @@ class CfmSource(private val lib: Library) {
         /** 搜尋結果頁：每個 list_box 是一筆。 */
         fun parseSearch(html: String): Pair<Int?, List<Map<String, String>>> {
             val total = Regex("""共\s*([\d,]+)\s*筆""").find(html)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
-            val blocks = html.split("<div class=\"list_box\"").drop(1)
+            // 舊版面是 list_box；彰化、臺南、連江的新版面是 book-box（欄位標籤相同）
+            val blocks = html.split(Regex("""<div class="(?:list_box|book-box)"""")).drop(1)
             val hits = blocks.mapNotNull { b ->
                 val mid = Regex("""content\.cfm\?mid=(\d+)""").find(b)?.groupValues?.get(1) ?: return@mapNotNull null
                 val title = Regex("""<a\s+title="([^"]*)"\s+href="content\.cfm\?mid=""").find(b)?.groupValues?.get(1)
@@ -96,7 +109,7 @@ class CfmSource(private val lib: Library) {
                     "title" to title,
                     "author" to (p("作者").firstOrNull() ?: ""),
                     "year" to year,
-                    "isbn" to (p("ISBN/ISSN").firstOrNull()?.split(",")?.firstOrNull()?.trim() ?: ""),
+                    "isbn" to (p("ISBN(?:/ISSN)?").firstOrNull()?.split(",")?.firstOrNull()?.trim() ?: ""),
                     "holdNum" to hold,
                     "type" to type
                 )
@@ -104,11 +117,11 @@ class CfmSource(private val lib: Library) {
             return total to hits
         }
 
-        private val CELL = Regex("""<td[^>]*>(.*?)</td>""", RegexOption.DOT_MATCHES_ALL)
+        private val CELL = Regex("""<t[dh][^>]*>(.*?)</t[dh]>""", RegexOption.DOT_MATCHES_ALL)
 
         /** 書目頁的館藏表格（table.list.list_border），依表頭欄名取值。 */
         fun parseItems(html: String): List<Copy> {
-            val start = html.indexOf("list_border")
+            val start = tableStart(html)
             if (start < 0) return emptyList()
             val end = html.indexOf("</table>", start).let { if (it < 0) html.length else it }
             val table = html.substring(start, end)
@@ -116,7 +129,7 @@ class CfmSource(private val lib: Library) {
             val head = if (headEnd > 0) table.substring(0, headEnd) else ""
             val headers = CELL.findAll(head).map { clean(it.groupValues[1]) }.toList()
             fun col(vararg names: String) = names.asSequence().map { n -> headers.indexOfFirst { it.contains(n) } }.firstOrNull { it >= 0 } ?: -1
-            val iBranch = col("館藏地")
+            val iBranch = col("館藏地", "典藏館", "目前所在館")
             val iCall = col("索書號")
             val iStatus = col("館藏狀態", "狀態")
             val iUsage = col("使用類型", "流通類別", "資料類型")
@@ -143,6 +156,12 @@ class CfmSource(private val lib: Library) {
                     extra = extra.trim()
                 )
             }
+        }
+
+        /** 館藏表格：舊版 class 含 list_border，新版（彰化、臺南）只有 table.list。 */
+        private fun tableStart(html: String): Int {
+            val i = html.indexOf("list_border")
+            return if (i >= 0) i else html.indexOf("<table class=\"list\"")
         }
 
         fun lastPage(html: String): Int =
