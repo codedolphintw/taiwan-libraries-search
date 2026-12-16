@@ -51,23 +51,25 @@ class HyLibSource(private val lib: Library) {
     fun search(q: Query, maxRecords: Int): Pair<Int?, List<Record>> {
         ensureSession()
         val field = Library.hylibField(q.mode)
-        val form = JSONObject()
-            .put("searchField", JSONArray().put(field))
-            .put("searchInput", JSONArray().put(q.text))
-            .put("op", JSONArray())
-            .put("keepsite", JSONArray())
-            .put("cln", JSONArray())
-            .put("queryString", "searchField=$field&searchInput=${Library.enc(q.text)}")
-            .put("pageNo", 1)
-            .put("limit", 50)
-        val data = gql(
-            "search", SEARCH_QUERY, JSONObject().put("searchForm", form),
-            lib.searchPageUrl(q)
-        )
-        val result = data.optJSONObject("search") ?: return null to emptyList()
+        fun fetch(pageNo: Int): JSONObject? {
+            val form = JSONObject()
+                .put("searchField", JSONArray().put(field))
+                .put("searchInput", JSONArray().put(q.text))
+                .put("op", JSONArray())
+                .put("keepsite", JSONArray())
+                .put("cln", JSONArray())
+                .put("queryString", "searchField=$field&searchInput=${Library.enc(q.text)}")
+                .put("pageNo", pageNo)
+                .put("limit", PAGE_LIMIT)
+            return gql("search", SEARCH_QUERY, JSONObject().put("searchForm", form), lib.searchPageUrl(q)).optJSONObject("search")
+        }
+        val result = fetch(1) ?: return null to emptyList()
         val total = result.optJSONObject("info")?.optInt("total", -1)?.takeIf { it >= 0 }
-        // 伺服器的排序不是依相關度（書名完全相同的常排在很後面），所以多拿一些自己排
-        val rows = rank(rows(result), q).take(maxRecords)
+        // 伺服器的排序不是依相關度（書名完全相同的常排在很後面，紙本書常排在影音、點字書後面），
+        // 所以多拿一些自己排：一頁最多 100 筆，筆數更多時再拿第二頁（北市圖查「哈利波特」160 筆，紙本書大半在第 2 頁以後）
+        var all = rows(result)
+        if ((total ?: 0) > PAGE_LIMIT) fetch(2)?.let { all = all + rows(it) }
+        val rows = rank(all, q).take(maxRecords)
         val records = rows.mapNotNull { r ->
             val sid = r["sid"] ?: r["id"] ?: return@mapNotNull null
             val detail = "${lib.base}/bookDetail/$sid"
@@ -164,6 +166,8 @@ class HyLibSource(private val lib: Library) {
     }
 
     companion object {
+        /** 伺服器一頁最多回 100 筆（要求更多也只給 100）。 */
+        private const val PAGE_LIMIT = 100
         private const val SEARCH_QUERY =
             "query search(\$searchForm: SearchForm) { search(Input: \$searchForm) { " +
                 "list { values { ref { key value } } } info { total } } }"
@@ -205,7 +209,20 @@ class HyLibSource(private val lib: Library) {
         private fun norm(t: String) = t.replace(Regex("<[^>]+>|&[a-z]+;|[\\s\\p{P}\\p{S}]"), "")
             .replace('臺', '台').lowercase()
 
-        /** 依相關度排序：書名完全相同 > 開頭相同 > 包含；同級時紙本優先、館藏多的優先。 */
+        /**
+         * 資料類型的順序：紙本圖書 ＜ 其他 ＜ 電子 ＜ 影音 ＜ 點字書。HyLib 的 feaName 結尾是 book／media／brj／eresource／other；
+         * 沒有這個欄位的來源（新北、CFM 等）視為圖書，不扣分，電子資源照舊排後面。
+         */
+        private fun typeTier(feaName: String): Int = when (feaName.substringAfterLast('.').lowercase()) {
+            "", "book" -> 0
+            "other" -> 1
+            "eresource" -> 2
+            "media" -> 3
+            "brj" -> 4
+            else -> 1
+        }
+
+        /** 依相關度排序：書名完全相同 > 開頭相同 > 包含；同級時紙本圖書優先、再影音、點字書最後，再看館藏多的。 */
         fun rank(rows: List<Map<String, String>>, q: Query): List<Map<String, String>> {
             if (q.mode == SearchMode.ISBN) return rows
             val key = norm(q.text)
@@ -221,7 +238,7 @@ class HyLibSource(private val lib: Library) {
                     full.contains(key) -> 2
                     else -> 3
                 }
-            }, { if (it.value["feaName"].orEmpty().contains("eresource", true)) 1 else 0 },
+            }, { typeTier(it.value["feaName"].orEmpty()) },
                 { -(it.value["holdNum"]?.toIntOrNull() ?: 0) }, { it.index })).map { it.value }
         }
 
