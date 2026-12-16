@@ -42,7 +42,7 @@
 | 國家圖書館 | 直接查詢 | ❌ | ✅ | ✅ | ❌ | Ex Libris Primo |
 | 臺灣大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
 | 政治大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
-| 臺灣師範大學圖書館 | 只開網站 | ❌ | ❌ | ❌ | ❌ | 自建系統 |
+| 臺灣師範大學圖書館 | 直接讀取 HTML | ❌ | ❌ | ❌ | ❌ | Innovative WebPAC |
 | 清華大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
 | 成功大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
 

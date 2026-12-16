@@ -193,6 +193,14 @@ class SearchEngine(private val scraper: WebScraper) {
                     error = friendlyError(e)
                 }
             }
+            Platform.NTNU_HOLDING -> {
+                try {
+                    val (t, r) = NtnuSource(lib).search(q, maxRecords)
+                    total = t; records = r
+                } catch (e: Throwable) {
+                    error = friendlyError(e)
+                }
+            }
             Platform.PRIMO -> {
                 try {
                     val cfg = PrimoSource.CONFIGS[lib.id] ?: throw IllegalStateException("沒有設定 Primo 參數")

@@ -13,6 +13,8 @@ enum class Platform {
     NTL_CIS,
     /** Ex Libris Primo VE 公開查詢介面（國家圖書館）：各館藏地狀態。 */
     PRIMO,
+    /** 臺灣師範大學圖書館（Innovative WebPAC）：HTML 搜尋結果內附逐冊館藏（NtnuSource）。 */
+    NTNU_HOLDING,
     /** 只能開該館網頁查詢（國圖、大學 Primo、彰化 TOREAD 等）。 */
     LINK_ONLY
 }
@@ -41,6 +43,7 @@ data class Library(
                 "$base/searchResult?m=ss&keyword=$kw&start=1&rows=10&facet=true&lang=zh_TW&type=1"
             Platform.CFM -> "$base/search.cfm?m=ss&k0=$kw&t0=k&c0=and&s0=0&w=0"
             Platform.NTL_CIS -> NtlSource(this).searchUrl(q)
+            Platform.NTNU_HOLDING -> NtnuSource(this).searchUrl(q)
             Platform.PRIMO, Platform.LINK_ONLY -> (linkTemplate ?: base).replace("{q}", kw)
         }
     }
@@ -141,7 +144,7 @@ object Libraries {
             "https://nccu.primo.exlibrisgroup.com", isUniversity = true,
             linkTemplate = "https://nccu.primo.exlibrisgroup.com/discovery/search?vid=886NCCU_INST:886NCCU_INST&lang=zh-tw&query=any,contains,{q}",
             note = UNI_NOTE),
-        Library("ntnu", "臺灣師範大學圖書館", "大學", Platform.LINK_ONLY,
+        Library("ntnu", "臺灣師範大學圖書館", "大學", Platform.NTNU_HOLDING,
             "https://www.lib.ntnu.edu.tw", isUniversity = true,
             linkTemplate = "https://www.lib.ntnu.edu.tw/holding/doQuickSearch.jsp?newQuery=true&searchtype=X&search={q}"),
         Library("nthu", "清華大學圖書館", "大學", Platform.PRIMO,

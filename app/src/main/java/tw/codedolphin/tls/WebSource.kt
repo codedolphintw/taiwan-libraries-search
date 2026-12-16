@@ -10,7 +10,7 @@ class WebSource(private val lib: Library, private val scraper: WebScraper) {
         Platform.MIRACLE_RWD -> "/content\\?mId=\\d+"
         // 舊版 cfm；有些館已改版，結果頁可能換成 HyLib 或 TOREAD 的書目連結
         Platform.CFM -> "content\\.cfm\\?mid=\\d+|/bookDetail/\\d+|/bibliographic_view/\\d+"
-        Platform.LINK_ONLY, Platform.NTL_CIS, Platform.PRIMO -> "$^"
+        Platform.LINK_ONLY, Platform.NTL_CIS, Platform.PRIMO, Platform.NTNU_HOLDING -> "$^"
     }
 
     /** 舊版 cfm 主機很慢，多給一點時間。 */

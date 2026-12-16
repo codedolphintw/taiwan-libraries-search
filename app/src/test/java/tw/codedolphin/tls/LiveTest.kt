@@ -81,6 +81,13 @@ class LiveTest {
         }
     }
 
+    @Test fun ntnu() {
+        assumeTrue(System.getenv("LIVE") == "1")
+        val lib = Libraries.ALL.first { it.id == "ntnu" }
+        val (total, recs) = NtnuSource(lib).search(q, 3)
+        println("[OK] ${lib.name} total=$total\n" + recs.joinToString("\n") { fmt(it) })
+    }
+
     @Test fun ncl() = primo("ncl")
     @Test fun ntu() = primo("ntu")
 
