@@ -164,3 +164,14 @@ fun friendlyError(e: Throwable): String = when (e) {
     is java.io.EOFException -> "連線被對方中斷，請再查一次"
     else -> e.message?.take(80) ?: e.javaClass.simpleName
 }
+
+/** 同時處理清單裡每一項（多半是各自等網路），結果維持原順序；任一項丟例外就原樣丟出來。 */
+fun <T, R> List<T>.parallelMap(f: (T) -> R): List<R> {
+    if (size <= 1) return map(f)
+    val pool = java.util.concurrent.Executors.newFixedThreadPool(size)
+    try {
+        return pool.invokeAll(map { item -> java.util.concurrent.Callable { f(item) } }).map { it.get() }
+    } finally {
+        pool.shutdownNow()
+    }
+}

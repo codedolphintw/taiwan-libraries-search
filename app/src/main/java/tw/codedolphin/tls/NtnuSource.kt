@@ -6,7 +6,8 @@ package tw.codedolphin.tls
  * 所以一個請求就夠，不必再讀書目頁。
  *  - searchtype=X 是關鍵字；t（書名）、a（作者）只會回「索引瀏覽」頁（一串標題，不是書目），所以一律用 X，再由 rank 排序。
  *  - 狀態寫法：「可外借」、「到期 12-24-26」（月-日-年兩碼）、「到期 12-24-26 +1 預約」（+N 是預約人數）。
- * 列表沒有 ISBN；書目頁（frameset）才有，這裡不另外讀。
+ * 列表沒有 ISBN；書目頁有（「ISBN/ISSN 9789…」），但書目頁要帶搜尋時的 session cookie（否則回「請輸入查詢詞」），
+ * 所以搜尋和讀書目頁共用同一個 HttpSession，只對留下來的幾筆讀。
  */
 class NtnuSource(private val lib: Library) {
     private val base = lib.base.trimEnd('/')
@@ -14,13 +15,21 @@ class NtnuSource(private val lib: Library) {
     fun searchUrl(q: Query) = "$base/holding/doQuickSearch.jsp?newQuery=true&searchtype=X&search=${Library.enc(q.text)}"
 
     fun search(q: Query, maxRecords: Int): Pair<Int?, List<Record>> {
-        val html = HttpSession().get(searchUrl(q), timeoutMs = 30000)
+        val http = HttpSession()
+        val html = http.get(searchUrl(q), timeoutMs = 30000)
         val (total, records) = parse(html, base)
         if (records.isEmpty() && total == null && !html.contains("holding")) throw IllegalStateException("搜尋頁格式不符")
         val rows = records.mapIndexed { i, r ->
             mapOf("i" to i.toString(), "title" to r.title, "author" to r.author, "feaName" to if (r.isEResource) "eresource" else "")
         }
-        return total to HyLibSource.rank(rows, q).take(maxRecords).map { records[it.getValue("i").toInt()] }
+        val top = HyLibSource.rank(rows, q).take(maxRecords).map { records[it.getValue("i").toInt()] }
+        return total to top.parallelMap { r ->
+            r.copy(isbn = try {
+                detailIsbn(http.get(r.detailUrl, timeoutMs = 20000))
+            } catch (e: Exception) {
+                "" // 讀不到只是少一個 ISBN，這筆留在「沒有 ISBN」的卡片
+            })
+        }
     }
 
     companion object {
@@ -29,6 +38,14 @@ class NtnuSource(private val lib: Library) {
         private val ROW = Regex(
             """<tr>\s*<td>([^<]*)</td><td>(.*?)</td><td>(.*?)</td><td>(.*?)</td><td>.*?</td></tr>""", RegexOption.DOT_MATCHES_ALL
         )
+
+        /** 書目頁的「ISBN/ISSN 9786267757758 (電子資源) : NT580 …」：取第一個有效 ISBN，沒有回空字串。 */
+        fun detailIsbn(html: String): String {
+            val text = html.replace(Regex("<script.*?</script>", RegexOption.DOT_MATCHES_ALL), " ")
+                .replace(Regex("<[^>]+>"), " ")
+            val seg = Regex("""ISBN/ISSN\s*(.{0,120})""").find(text)?.groupValues?.get(1) ?: return ""
+            return Isbn.valid(seg)
+        }
 
         fun parse(html: String, base: String): Pair<Int?, List<Record>> {
             val total = TOTAL.find(html)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()

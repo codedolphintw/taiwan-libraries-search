@@ -53,4 +53,11 @@ class NtlParseTest {
         assertEquals(Category.UNAVAILABLE, c[4].category)
         assertEquals("圖書館 三樓中文圖書區", c[0].branch)
     }
+
+    @Test
+    fun detailIsbn() {
+        val page = """<script>var x = {"qrIsbn": "ISBN: 9 "}</script><li>版本：初版</li><li>ISBN： 9789861757278 (平裝): 新臺幣350元</li>"""
+        assertEquals("9789861757278", NtlSource.detailIsbn(page))
+        assertEquals("", NtlSource.detailIsbn("<li>ISBN： </li><li>ISSN： 1234-5678</li>"))
+    }
 }

@@ -23,7 +23,7 @@ class NtlSource(private val lib: Library) {
         } catch (e: Exception) {
             emptyMap()
         }
-        val records = top.map { h ->
+        val records = top.parallelMap { h ->
             val docid = h["docid"].orEmpty()
             val copies = if (docid.isBlank()) null else try {
                 items(docid)
@@ -35,6 +35,11 @@ class NtlSource(private val lib: Library) {
                 title = h["title"].orEmpty().ifBlank { "（無題名）" },
                 author = h["author"].orEmpty(),
                 year = h["year"].orEmpty(),
+                isbn = try {
+                    detailIsbn(http.get("$base/detail/${h["sid"]}/", timeoutMs = 20000))
+                } catch (e: Exception) {
+                    "" // 讀不到只是少一個 ISBN：這筆留在「沒有 ISBN」的卡片，不影響館藏
+                },
                 detailUrl = "$base/detail/${h["sid"]}/",
                 copies = copies ?: emptyList(),
                 // 搜尋頁的冊數有時和逐冊清單對不上，逐冊讀得到時以逐冊為準
@@ -87,6 +92,14 @@ class NtlSource(private val lib: Library) {
         }
 
         private val DUE = Regex("""^(\d{4})(\d{2})(\d{2})""")
+
+        /** 書目頁（/detail/<sid>/）的「ISBN： 9789861757278 (平裝)」；搜尋結果頁沒有這欄。沒有就回空字串。 */
+        fun detailIsbn(html: String): String {
+            val text = html.replace(Regex("<script.*?</script>", RegexOption.DOT_MATCHES_ALL), " ")
+                .replace(Regex("<[^>]+>"), " ")
+            val seg = Regex("""ISBN\s*[：:]\s*(.{0,80})""").find(text)?.groupValues?.get(1) ?: return ""
+            return Isbn.valid(seg)
+        }
 
         /** 搜尋結果頁：每筆的系統號、題名、作者、年份、Aleph docid。 */
         fun parseSearch(html: String): Pair<Int?, List<Map<String, String>>> {

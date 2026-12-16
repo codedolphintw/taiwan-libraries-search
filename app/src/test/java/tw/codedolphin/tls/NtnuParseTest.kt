@@ -45,4 +45,11 @@ class NtnuParseTest {
         assertEquals(Category.ON_SHELF, r.copies[1].category)
         assertTrue(r.detailUrl.startsWith("https://www.lib.ntnu.edu.tw/holding/doQuickSearch.jsp?action=view"))
     }
+
+    @Test
+    fun detailIsbn() {
+        val page = """<script>params['ISBN'] = id;</script><tr><td>ISBN/ISSN</td><td>9786267757758 (電子資源) : NT580 9786267757857 (PDF)</td></tr>"""
+        assertEquals("9786267757758", NtnuSource.detailIsbn(page))
+        assertEquals("", NtnuSource.detailIsbn("<td>ISBN/ISSN</td><td>1234-5678</td>"))
+    }
 }

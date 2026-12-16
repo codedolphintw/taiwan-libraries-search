@@ -4,6 +4,9 @@ package tw.codedolphin.tls
 object Isbn {
     private val CANDIDATE = Regex("""(?<![\d-])(?:\d[- ]?){12}\d(?!\d)|(?<![\d-])(?:\d[- ]?){9}[\dXx](?!\d)""")
 
+    /** 同 [normalize]，但找不到有效 ISBN 時回空字串（用在「這段文字裡有沒有 ISBN」的判斷，ISSN 等不算）。 */
+    fun valid(raw: String): String = normalize(raw).takeIf { it.length == 13 && it.all { c -> c.isDigit() } } ?: ""
+
     /** 取第一個通過檢查碼的 ISBN（10 碼轉 13 碼）。一個都找不到就原樣回傳，不丟掉來源給的字。 */
     fun normalize(raw: String): String {
         val s = raw.trim()
