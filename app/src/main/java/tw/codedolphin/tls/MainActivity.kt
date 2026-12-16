@@ -346,7 +346,7 @@ class MainActivity : Activity() {
         if (r.totalHits != null && r.records.isNotEmpty()) {
             sub += if (r.totalHits > r.records.size) "共 ${r.totalHits} 筆，顯示前 ${r.records.size} 筆" else "共 ${r.totalHits} 筆"
         }
-        if (r.viaWebView) sub += "網頁讀取"
+        if (r.viaWebView) sub += "網頁讀取" + (r.apiError?.let { "（API 失敗：$it）" } ?: "")
         if (lib.note.isNotEmpty()) sub += lib.note
         card.addView(muted(sub.joinToString("・")))
 

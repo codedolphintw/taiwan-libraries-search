@@ -68,10 +68,14 @@ class HyLibSource(private val lib: Library) {
         // 伺服器的排序不是依相關度（書名完全相同的常排在很後面，紙本書常排在影音、點字書後面），
         // 所以多拿一些自己排：一頁最多 100 筆，筆數更多時再拿第二頁（北市圖查「哈利波特」160 筆，紙本書大半在第 2 頁以後）
         var all = rows(result)
-        if ((total ?: 0) > PAGE_LIMIT) fetch(2)?.let { all = all + rows(it) }
+        if ((total ?: 0) > PAGE_LIMIT) {
+            // 第二頁只是多拿一些來排序；它失敗不該讓第一頁的結果也作廢（會誤退回很慢的網頁讀取）
+            try { fetch(2)?.let { all = all + rows(it) } } catch (e: Exception) { /* 只用第一頁 */ }
+        }
         val rows = rank(all, q).take(maxRecords)
-        val records = rows.mapNotNull { r ->
-            val sid = r["sid"] ?: r["id"] ?: return@mapNotNull null
+        // 每筆的逐冊館藏各自等網路，同時讀（高雄一筆就要幾秒，三筆接力會變很久）
+        val records = rows.parallelMap { r ->
+            val sid = r["sid"] ?: r["id"] ?: return@parallelMap null
             val detail = "${lib.base}/bookDetail/$sid"
             val isE = r["feaName"].orEmpty().contains("eresource", true)
             var copies = if (isE) emptyList() else try {
@@ -101,7 +105,7 @@ class HyLibSource(private val lib: Library) {
                 }
             )
         }
-        return total to records
+        return total to records.filterNotNull()
     }
 
     /**

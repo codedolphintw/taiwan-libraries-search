@@ -78,7 +78,7 @@ class SearchEngine(private val scraper: WebScraper) {
             } catch (e: Throwable) {
                 LibraryResult(lib, error = friendlyError(e), searchUrl = lib.searchPageUrl(q))
             }
-            tl.end(entry, r.error == null, r.error ?: if (r.viaWebView) "API 不通，改用背景網頁讀取" else "")
+            tl.end(entry, r.error == null, r.error ?: if (r.viaWebView) "API 不通（${r.apiError}），改用背景網頁讀取" else "")
             deliver(r)
         }
     }
@@ -149,47 +149,47 @@ class SearchEngine(private val scraper: WebScraper) {
         var total: Int? = null
         var error: String? = null
         var viaWeb = false
+        var apiError: String? = null
+
+        /** 直接讀取失敗時退回背景網頁讀取；記下 API 為什麼失敗、白花了多久，畫面和「紀錄」會顯示。 */
+        fun fallbackToWeb(apiErr: Throwable, startedAt: Long) {
+            apiError = friendlyError(apiErr).take(100) +
+                String.format(java.util.Locale.US, "，白花 %.1f 秒", (System.currentTimeMillis() - startedAt) / 1000.0)
+            try {
+                val (t, r) = WebSource(lib, scraper).search(q, maxRecords)
+                total = t; records = r; viaWeb = true
+            } catch (e2: Throwable) {
+                error = friendlyError(apiErr)
+            }
+        }
 
         when (lib.platform) {
             Platform.HYLIB -> {
+                val t0 = System.currentTimeMillis()
                 try {
                     val (t, r) = HyLibSource(lib).search(q, maxRecords)
                     total = t; records = r
                 } catch (e: Throwable) {
-                    // API 不通時改用背景網頁讀取
-                    try {
-                        val (t, r) = WebSource(lib, scraper).search(q, maxRecords)
-                        total = t; records = r; viaWeb = true
-                    } catch (e2: Throwable) {
-                        error = friendlyError(e)
-                    }
+                    fallbackToWeb(e, t0) // API 不通時改用背景網頁讀取
                 }
             }
             Platform.MIRACLE_RWD, Platform.CFM -> if (lib.id == "ntpc") {
+                val t0 = System.currentTimeMillis()
                 try {
                     // 新北：直接呼叫官網的搜尋 API，逐冊狀態再讀書目頁
                     val (t, r) = NtpcSource(lib, WebSource(lib, scraper)).search(q, maxRecords)
                     total = t; records = r
                 } catch (e: Throwable) {
-                    try {
-                        val (t, r) = WebSource(lib, scraper).search(q, maxRecords)
-                        total = t; records = r; viaWeb = true
-                    } catch (e2: Throwable) {
-                        error = friendlyError(e)
-                    }
+                    fallbackToWeb(e, t0)
                 }
             } else if (lib.platform == Platform.CFM) {
+                val t0 = System.currentTimeMillis()
                 try {
                     // 舊版 CFM 系統：頁面是伺服器產生的 HTML，直接讀，不開背景網頁
                     val (t, r) = CfmSource(lib).search(q, maxRecords)
                     total = t; records = r
                 } catch (e: Throwable) {
-                    try {
-                        val (t, r) = WebSource(lib, scraper).search(q, maxRecords)
-                        total = t; records = r; viaWeb = true
-                    } catch (e2: Throwable) {
-                        error = friendlyError(e)
-                    }
+                    fallbackToWeb(e, t0)
                 }
             } else {
                 try {
@@ -235,7 +235,7 @@ class SearchEngine(private val scraper: WebScraper) {
         return LibraryResult(
             library = lib, records = records, totalHits = total,
             error = error, searchUrl = searchUrl,
-            linkOnly = lib.platform == Platform.LINK_ONLY, viaWebView = viaWeb
+            linkOnly = lib.platform == Platform.LINK_ONLY, viaWebView = viaWeb, apiError = apiError
         )
     }
 

@@ -119,7 +119,9 @@ data class LibraryResult(
     val ebookErrors: List<String> = emptyList(),
     val searchUrl: String? = null,
     val linkOnly: Boolean = false,
-    val viaWebView: Boolean = false
+    val viaWebView: Boolean = false,
+    /** 直接讀取（API）失敗的原因和耗時；只有退回網頁讀取時才有。 */
+    val apiError: String? = null
 ) {
     /** 排序用：越小越前面。 */
     val rank: Int
