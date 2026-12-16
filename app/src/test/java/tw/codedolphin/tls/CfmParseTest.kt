@@ -38,7 +38,7 @@ class CfmParseTest {
             <tbody><tr><td>1</td><td>總館一般書區</td><td>857.7 0400 v.1</td>
             <td><span>借出</span>&nbsp; 2026/12/27</td><td>中文圖書</td><td>一般</td><td>0</td></tr></tbody></table>
         """
-        for (html in listOf(table("list list_border", "館藏地"), table("list", "典藏館"))) {
+        for (html in listOf(table("list list_border", "館藏地"), table("list", "典藏館"), table("list", "典藏地名稱"))) {
             val c = CfmSource.parseItems(html)
             assertEquals(1, c.size)
             assertEquals("總館一般書區", c[0].branch)

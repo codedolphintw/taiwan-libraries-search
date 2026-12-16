@@ -70,9 +70,23 @@ class CfmSource(private val lib: Library) {
             mapOf("Referer" to "$base/search.cfm"), timeoutMs = 25000
         )
         val first = page(1)
+        if (tableStart(first) < 0) return ajaxItems(mid) // 連江：館藏表格是頁面載入後才用 ajax 補進來
         val rows = parseItems(first).toMutableList()
-        if (rows.isEmpty() && tableStart(first) < 0) throw IllegalStateException("書目頁格式不符")
         val last = lastPage(first).coerceAtMost(15)
+        for (n in 2..last) rows += parseItems(page(n))
+        return rows
+    }
+
+    /** 連江式：content.cfm 本身沒有館藏，頁面的 JS 再呼叫 ajax_page/get_content_area.cfm 取 table.list。 */
+    private fun ajaxItems(mid: String): List<Copy> {
+        fun page(n: Int) = http.get(
+            "$base/ajax_page/get_content_area.cfm?mid=$mid&i_is=&i_lc=&i_list_number=$PAGE&i_page=$n&i_vn=&i_cn=&i_ye=&i_sory_by=1",
+            mapOf("Referer" to "$base/content.cfm?mid=$mid", "X-Requested-With" to "XMLHttpRequest"), timeoutMs = 25000
+        )
+        val first = page(1)
+        if (tableStart(first) < 0) throw IllegalStateException("書目頁格式不符")
+        val rows = parseItems(first).toMutableList()
+        val last = Regex("""\d+\s*-\s*(\d+)\s*頁""").find(first)?.groupValues?.get(1)?.toIntOrNull()?.coerceAtMost(15) ?: 1
         for (n in 2..last) rows += parseItems(page(n))
         return rows
     }
@@ -129,7 +143,7 @@ class CfmSource(private val lib: Library) {
             val head = if (headEnd > 0) table.substring(0, headEnd) else ""
             val headers = CELL.findAll(head).map { clean(it.groupValues[1]) }.toList()
             fun col(vararg names: String) = names.asSequence().map { n -> headers.indexOfFirst { it.contains(n) } }.firstOrNull { it >= 0 } ?: -1
-            val iBranch = col("館藏地", "典藏館", "目前所在館")
+            val iBranch = col("館藏地", "典藏館", "典藏地名稱", "目前所在館")
             val iCall = col("索書號")
             val iStatus = col("館藏狀態", "狀態")
             val iUsage = col("使用類型", "流通類別", "資料類型")
