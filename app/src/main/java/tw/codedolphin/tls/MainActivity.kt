@@ -226,21 +226,108 @@ class MainActivity : Activity() {
 
     private fun render() {
         resultsBox.removeAllViews()
-        val sorted = results.sortedWith(compareBy<LibraryResult> { it.rank }.thenBy { Libraries.ALL.indexOfFirst { l -> l.id == it.library.id } })
+        // 有 ISBN 的紀錄併成「書」（館為輔）；沒有 ISBN 的、電子書平台、失敗的館維持一館一張卡
+        val g = BookAggregate.group(results)
+        if (g.books.isNotEmpty()) {
+            resultsBox.addView(sectionTitle("書（${g.books.size} 本）"))
+            for (b in g.books) resultsBox.addView(bookCard(b))
+        }
+        val sorted = g.rest.sortedWith(compareBy<LibraryResult> { it.rank }.thenBy { Libraries.ALL.indexOfFirst { l -> l.id == it.library.id } })
+        if (g.books.isNotEmpty() && sorted.isNotEmpty()) resultsBox.addView(sectionTitle("沒有 ISBN 的結果、電子書平台、查詢狀況"))
         for (r in sorted) resultsBox.addView(card(r))
+    }
+
+    private fun sectionTitle(t: String) = TextView(this).apply {
+        text = t
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        setTypeface(typeface, Typeface.BOLD)
+        setPadding(dp(4), dp(14), 0, dp(2))
+    }
+
+    private fun cardBox() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(14), dp(12), dp(14), dp(10))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            setColor(0x1A808080)
+        }
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }
+    }
+
+    /** 一本書一張卡：書名、作者、ISBN、幾館有；館的清單預設收合，展開才列各館。 */
+    private fun bookCard(b: Book): View {
+        val card = cardBox()
+        card.addView(TextView(this).apply {
+            text = (if (b.electronic) "［電子版］" else "") + b.title.ifBlank { "（無書名）" }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 3
+        })
+        val meta = listOf(b.author, b.year, "ISBN ${b.isbn}").filter { it.isNotBlank() }.joinToString("・")
+        card.addView(muted(meta))
+        val sb = SpannableStringBuilder()
+        sb.append("${b.holders.size} 館有")
+        val avail = b.availableLibraries
+        val start = sb.length
+        sb.append("   ● ").append(if (avail > 0) "$avail 館現在可借" else "現在都借不到")
+        sb.setSpan(ForegroundColorSpan(if (avail > 0) GREEN else ORANGE), start + 3, start + 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(StyleSpan(Typeface.BOLD), start + 5, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        card.addView(TextView(this).apply {
+            text = sb
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val key = "bk:${b.key}"
+        val open = key in expanded
+        card.addView(HorizontalScrollView(this).apply {
+            addView(LinearLayout(this@MainActivity).apply {
+                addView(smallButton(if (open) "收起各館" else "展開 ${b.holders.size} 館") {
+                    if (!expanded.remove(key)) expanded += key
+                    render()
+                })
+            })
+        })
+        if (open) for (h in b.holders) {
+            card.addView(divider())
+            card.addView(holderView(h, "$key/${h.library.id}"))
+        }
+        return card
+    }
+
+    /** 書卡展開後的一館：館名、狀態、開館藏頁、冊明細。 */
+    private fun holderView(h: BookHolder, key: String): View {
+        val rec = h.record
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(4)) }
+        box.addView(TextView(this).apply {
+            text = h.library.name
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        box.addView(TextView(this).apply {
+            text = statusLine(rec)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(0, dp(2), 0, dp(2))
+        })
+        if (rec.note.isNotEmpty()) box.addView(muted(rec.note))
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        buttons.addView(smallButton("館藏頁") { openUrl(rec.detailUrl) })
+        val app = installedApp(h.library.appPackages)
+        if (app != null) buttons.addView(smallButton("用 App 開") { launchApp(app, rec.detailUrl) })
+        if (rec.copies.isNotEmpty()) {
+            val isOpen = key in expanded
+            buttons.addView(smallButton(if (isOpen) "收起明細" else "${rec.copies.size} 冊明細") {
+                if (!expanded.remove(key)) expanded += key
+                render()
+            })
+        }
+        box.addView(HorizontalScrollView(this).apply { addView(buttons) })
+        if (key in expanded) for (c in rec.copies.sortedBy { it.category.ordinal }) box.addView(copyView(c))
+        return box
     }
 
     private fun card(r: LibraryResult): View {
         val lib = r.library
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(10))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(0x1A808080)
-            }
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }
-        }
+        val card = cardBox()
 
         // 館名列
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
