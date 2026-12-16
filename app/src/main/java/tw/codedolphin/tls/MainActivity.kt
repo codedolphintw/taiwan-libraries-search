@@ -89,6 +89,7 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             setTypeface(typeface, Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        top.addView(smallButton("紀錄") { showTimeline() })
         top.addView(smallButton("選擇圖書館") { showLibraryPicker() })
         content.addView(top)
 
@@ -513,6 +514,19 @@ class MainActivity : Activity() {
         // 平台卡片：書名下面一館一行，各自開該館的書頁
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(3), 0, dp(3)) }
         box.addView(row)
+        // 各館那幾行預設收合（udn、iRead 這類一本書常有十幾館），按鈕展開
+        val key = "eb:${e.platform}|${e.title}|${e.url}"
+        val open = key in expanded
+        box.addView(HorizontalScrollView(this).apply {
+            addView(LinearLayout(this@MainActivity).apply {
+                setPadding(dp(14), 0, 0, 0)
+                addView(smallButton(if (open) "收起各館" else "展開 ${e.holders.size} 館") {
+                    if (!expanded.remove(key)) expanded += key
+                    render()
+                })
+            })
+        })
+        if (!open) return box
         val app = installedApp(e.appPackages)
         for (h in e.holders) {
             val line = LinearLayout(this).apply {
@@ -544,6 +558,24 @@ class MainActivity : Activity() {
             return merged
         }
         return saved
+    }
+
+    /** 右上角「紀錄」：最近一次查詢裡每個來源花多久、誰還沒回來。 */
+    private fun showTimeline() {
+        val tl = engine.timeline
+        val text = TextView(this).apply {
+            typeface = Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setTextIsSelectable(true)
+            this.text = tl?.render() ?: "還沒查詢過。查一次再來看每個來源花了多久。"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("查詢紀錄")
+            .setView(ScrollView(this).apply { addView(text) })
+            .setPositiveButton("關閉", null)
+            .setNeutralButton("重新整理") { _, _ -> showTimeline() }
+            .show()
     }
 
     private fun showLibraryPicker() {

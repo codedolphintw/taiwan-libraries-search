@@ -17,8 +17,13 @@ class SearchEngine(private val scraper: WebScraper) {
 
     var maxRecords = 3
 
+    /** 最近一次查詢的各來源耗時，給「紀錄」畫面看。 */
+    @Volatile var timeline: SearchTimeline? = null
+        private set
+
     fun cancel() {
         generation.incrementAndGet()
+        timeline?.finish(wasStopped = true)
     }
 
     fun search(
@@ -29,44 +34,51 @@ class SearchEngine(private val scraper: WebScraper) {
         onDone: () -> Unit
     ) {
         val gen = generation.incrementAndGet()
+        timeline?.finish(wasStopped = true)
+        val tl = SearchTimeline(q.text).also { timeline = it }
         val cards = EBOOK_CARDS.filter { it.id in ebookCards }
         val jobs = libraries.size + cards.size
         if (jobs == 0) {
-            onDone(); return
+            tl.finish(); onDone(); return
         }
         val left = AtomicInteger(jobs)
         fun deliver(r: LibraryResult) {
             main.post {
                 if (gen != generation.get()) return@post
                 onResult(r)
-                if (left.decrementAndGet() == 0) onDone()
+                if (left.decrementAndGet() == 0) { tl.finish(); onDone() }
             }
         }
         for (card in cards) pool.execute {
             if (gen != generation.get()) return@execute
-            deliver(
+            val entry = tl.begin(card.name)
+            val result = (
                 when (card.id) {
-                    UDN_EBOOK_ID -> platformCard(card, q, "udn 讀書館", Libraries.ALL.filter { it.udnCode != null }) {
+                    UDN_EBOOK_ID -> platformCard(tl, card, q, "udn 讀書館", Libraries.ALL.filter { it.udnCode != null }) {
                         EbookSources.udn(it.udnCode!!, q, 4)
                     }
                     EBS_EBOOK_ID -> cloudBooks(card, q, libraries)
                     IREAD_EBOOK_ID -> perLibraryCard(
-                        card, q, "iRead", libraries, Libraries.IREAD_CODES, IreadSource.searchUrl(q)
+                        tl, card, q, "iRead", libraries, Libraries.IREAD_CODES, IreadSource.searchUrl(q)
                     ) { lib, code -> IreadSource.search(q, code, lib.name, 3) }
                     PUBU_EBOOK_ID -> perLibraryCard(
-                        card, q, "Pubu", libraries, Libraries.PUBU_CODES, card.searchPageUrl(q)
+                        tl, card, q, "Pubu", libraries, Libraries.PUBU_CODES, card.searchPageUrl(q)
                     ) { lib, code -> PubuSource.search(q, code, lib.name, 3) }
                     else -> nationalEbooks(q)
                 }
             )
+            tl.end(entry, result.error == null, result.error.orEmpty())
+            deliver(result)
         }
         for (lib in libraries) pool.execute {
             if (gen != generation.get()) return@execute
+            val entry = tl.begin(lib.name)
             val r = try {
                 searchLibrary(lib, q)
             } catch (e: Throwable) {
                 LibraryResult(lib, error = friendlyError(e), searchUrl = lib.searchPageUrl(q))
             }
+            tl.end(entry, r.error == null, r.error ?: if (r.viaWebView) "API 不通，改用背景網頁讀取" else "")
             deliver(r)
         }
     }
@@ -82,9 +94,9 @@ class SearchEngine(private val scraper: WebScraper) {
 
     /** 同一個平台各館分別查，再合併成一本一筆，列出哪些館有。 */
     private fun platformCard(
-        card: Library, q: Query, platform: String, libs: List<Library>, one: (Library) -> List<EbookItem>
+        tl: SearchTimeline, card: Library, q: Query, platform: String, libs: List<Library>, one: (Library) -> List<EbookItem>
     ): LibraryResult {
-        val futures = libs.map { lib -> lib to fan.submit<List<EbookItem>> { one(lib) } }
+        val futures = libs.map { lib -> lib to fan.submit<List<EbookItem>> { tl.track("${card.name.substringBefore("（")}｜${lib.name}", sub = true) { one(lib) } } }
         val ok = mutableListOf<Pair<String, List<EbookItem>>>()
         val failed = mutableListOf<String>()
         for ((lib, f) in futures) {
@@ -107,11 +119,11 @@ class SearchEngine(private val scraper: WebScraper) {
      * 各館分別查，合併成一本一筆。
      */
     private fun perLibraryCard(
-        card: Library, q: Query, platform: String, selected: List<Library>, codes: Map<String, String>,
+        tl: SearchTimeline, card: Library, q: Query, platform: String, selected: List<Library>, codes: Map<String, String>,
         searchUrl: String, one: (Library, String) -> List<EbookItem>
     ): LibraryResult {
         val libs = selected.filter { it.id in codes }.ifEmpty { Libraries.ALL.filter { it.id in codes } }
-        return platformCard(card, q, platform, libs) { one(it, codes.getValue(it.id)) }.copy(searchUrl = searchUrl)
+        return platformCard(tl, card, q, platform, libs) { one(it, codes.getValue(it.id)) }.copy(searchUrl = searchUrl)
     }
 
     /**
