@@ -23,7 +23,7 @@ class LiveTest {
 
     private fun fmt(r: Record): String {
         val s = r.summary
-        val sb = StringBuilder("  * ${r.title.take(40)} | ${r.author.take(20)} | copies=${r.copies.size} 在架=${s.onShelf} 館內=${s.inLibraryOnly} 借出=${s.checkedOut} 不可借=${s.unavailable} 不明=${s.unknown} due=${s.earliestDue} holds=${s.holds} 可預約=${s.reservable} list=${r.listCounts} ${r.note}\n    ${r.detailUrl}")
+        val sb = StringBuilder("  * ${r.title.take(40)} | ${r.author.take(20)} | isbn=${Isbn.normalize(r.isbn)} | copies=${r.copies.size} 在架=${s.onShelf} 館內=${s.inLibraryOnly} 借出=${s.checkedOut} 不可借=${s.unavailable} 不明=${s.unknown} due=${s.earliestDue} holds=${s.holds} 可預約=${s.reservable} list=${r.listCounts} ${r.note}\n    ${r.detailUrl}")
         r.copies.take(4).forEach { sb.append("\n      - ${it.branch} | ${it.usage} | ${it.status} -> ${it.category} ${it.dueDate ?: ""} h=${it.holds}") }
         val unknown = r.copies.filter { it.category == Category.UNKNOWN }.map { it.status }.distinct()
         if (unknown.isNotEmpty()) sb.append("\n      UNKNOWN statuses: $unknown")

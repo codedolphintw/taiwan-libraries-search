@@ -1,0 +1,20 @@
+package tw.codedolphin.tls
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class IsbnTest {
+    @Test
+    fun normalizeKnownShapes() {
+        val want = "9789861755267"
+        listOf(
+            "9789861755267", "9789861755267 (平裝) :", "978-986-175-526-7", "9789861755267 (平裝) ; 9789861753824",
+            "ISBN: 9789861755267", "9861755268" // 10 碼：轉成 13 碼
+        ).forEach { assertEquals(it, want, Isbn.normalize(it)) }
+        // 多個 ISBN 取第一個；檢查碼錯的略過；全都不是 ISBN 就原樣保留
+        assertEquals("9789863190745", Isbn.normalize("9789863190745 ; 9789863190103"))
+        assertEquals("9789863190745", Isbn.normalize("9789863190000 ; 9789863190745"))
+        assertEquals("不是ISBN", Isbn.normalize("不是ISBN"))
+        assertEquals("", Isbn.normalize("  "))
+    }
+}

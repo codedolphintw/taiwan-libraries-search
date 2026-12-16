@@ -85,7 +85,7 @@ class HyLibSource(private val lib: Library) {
                 title = cleanTitle(r["title"] ?: "（無題名）"),
                 author = r["author"].orEmpty(),
                 year = r["pubyear"] ?: r["pubYear"] ?: Regex("(1[89]|20)\\d{2}").find(r["imprint"].orEmpty())?.value.orEmpty(),
-                isbn = r["isbn"].orEmpty(),
+                isbn = r["isbn"].orEmpty().ifBlank { bookInfoIsbn(sid) },
                 detailUrl = detail,
                 copies = copies ?: emptyList(),
                 listCounts = if (isE) null else rowCounts(r)
@@ -100,6 +100,19 @@ class HyLibSource(private val lib: Library) {
             )
         }
         return total to records
+    }
+
+    /**
+     * 搜尋結果列沒有 ISBN 的館（北市圖、國資圖、嘉義市、花蓮）：用書目頁自己的 getBookInfo 查詢補。
+     * s_isbn 是乾淨的 ISBN，isbn 欄可能帶「(平裝) :」。查不到就留空，不影響其他資料。
+     */
+    private fun bookInfoIsbn(sid: String): String = try {
+        val vars = JSONObject().put("marcId", sid.toLong()).put("field", JSONArray().put("s_isbn").put("isbn"))
+        val arr = gql("getBookInfo", BOOKINFO_QUERY, vars, "${lib.base}/bookDetail/$sid").optJSONArray("getBookInfo")
+        val m = (0 until (arr?.length() ?: 0)).associate { arr!!.getJSONObject(it).optString("key") to arr.getJSONObject(it).optString("value") }
+        m["s_isbn"].orEmpty().ifBlank { m["isbn"].orEmpty() }
+    } catch (e: Exception) {
+        ""
     }
 
     private fun holdings(sid: String, referer: String): List<Copy> {
@@ -154,6 +167,8 @@ class HyLibSource(private val lib: Library) {
         private const val SEARCH_QUERY =
             "query search(\$searchForm: SearchForm) { search(Input: \$searchForm) { " +
                 "list { values { ref { key value } } } info { total } } }"
+        private const val BOOKINFO_QUERY =
+            "query getBookInfo(\$marcId: Int, \$field: [String]) { getBookInfo(marcId: \$marcId, field: \$field) { key value } }"
         private const val HOLD_QUERY =
             "query getHoldByKeepSite(\$HoldForm: HoldForm) { getHoldByKeepSite(Input: \$HoldForm) { " +
                 "list { values { ref { key value } } } info { total count } } }"
