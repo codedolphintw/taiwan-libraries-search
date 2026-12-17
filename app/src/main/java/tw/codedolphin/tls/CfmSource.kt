@@ -43,6 +43,7 @@ class CfmSource(private val lib: Library) {
                 copies = copies ?: emptyList(),
                 listCounts = if (copies == null && holdNum != null) ListCounts(total = holdNum) else null,
                 isEResource = eres && holdNum == 0,
+                isMedia = MediaKind.fromCfmType(h["type"].orEmpty()),
                 note = when {
                     copies == null -> "逐冊狀態讀取失敗，請開館藏頁查看"
                     copies.isEmpty() && eres -> "電子資源，請開館藏頁使用"

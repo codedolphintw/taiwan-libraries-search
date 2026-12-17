@@ -40,6 +40,8 @@ data class Record(
     /** 館藏清單沒抓到時，用搜尋結果頁上的數字（館藏數量／在館數量等）當備援。 */
     val listCounts: ListCounts? = null,
     val isEResource: Boolean = false,
+    /** 影音資料（DVD、錄影、錄音）。不併進書卡，畫面標 [media]。 */
+    val isMedia: Boolean = false,
     val totalCopies: Int? = null,
     val note: String = ""
 ) {

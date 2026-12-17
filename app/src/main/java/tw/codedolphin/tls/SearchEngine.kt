@@ -230,7 +230,7 @@ class SearchEngine(private val scraper: WebScraper) {
         // 電子書（udn、雲端書庫、iRead、Pubu）都改在各自的平台卡片，這裡只放館藏
 
         // 各館 ISBN 寫法不同，統一在這裡整理（唯一的出口）
-        records = records.map { it.copy(isbns = Isbn.all(it.isbn), isbn = Isbn.normalize(it.isbn)) }
+        records = records.map { it.copy(isbns = Isbn.all(it.isbn), isbn = Isbn.normalize(it.isbn), isMedia = it.isMedia || MediaKind.fromText(it.title, it.author)) }
 
         return LibraryResult(
             library = lib, records = records, totalHits = total,

@@ -39,6 +39,7 @@ class PrimoSource(private val lib: Library, private val cfg: Config) {
             detailUrl = "$base/${if (cfg.nde) "nde" else "discovery"}/fulldisplay?docid=${h["rid"]}&context=L&vid=${Library.enc(cfg.vid)}&lang=zh-tw",
             copies = copies,
             isEResource = eOnly,
+            isMedia = h["media"] == "1",
             note = when {
                 eOnly -> "電子版或數位資源，請開館藏頁查看取用方式"
                 copies.isEmpty() -> "這筆沒有實體館藏資訊，請開館藏頁"
@@ -117,6 +118,7 @@ class PrimoSource(private val lib: Library, private val cfg: Config) {
                     "author" to authors.joinToString("; ").replace(Regex("[$][$]Q.*"), "").trim(),
                     "year" to (Regex("""\d{4}""").find(display.first("creationdate"))?.value ?: ""),
                     "isbn" to addata.all("isbn").joinToString(" ; "),
+                    "media" to if (MediaKind.fromPrimoType(display.all("type"))) "1" else "",
                     "eres" to if (cats.any { it.startsWith("Alma-E") || it.startsWith("Alma-D") || it.contains("Remote") }) "1" else "0",
                     "holdNum" to copies.size.toString(),
                     "feaName" to if (copies.isEmpty() && cats.none { it == "Alma-P" }) "eresource" else ""

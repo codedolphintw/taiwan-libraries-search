@@ -73,6 +73,20 @@ class BookAggregateTest {
     }
 
     @Test
+    fun mediaRecordsNeverMergeEvenWithTheSameIsbn() {
+        val dvd = a
+        val g = BookAggregate.group(listOf(
+            res("tpml", multi("哈利波特", dvd).copy(isMedia = true)),
+            res("typl", multi("哈利波特", dvd).copy(isMedia = true), multi("哈利波特", dvd))
+        ))
+        // 書只有一本（桃園那筆圖書），兩筆影音各留在原本的館卡片
+        assertEquals(1, g.books.size)
+        assertEquals(1, g.books.single().holders.size)
+        assertEquals(listOf("tpml", "typl"), g.rest.map { it.library.id })
+        assertEquals(true, g.rest.all { r -> r.records.all { it.isMedia } })
+    }
+
+    @Test
     fun titleIsWhatMostLibrariesUse() {
         // 排最前面的館用了少數人的寫法（冊次、尾巴的 " /"）：書卡標題取多數館的寫法
         val g = BookAggregate.group(listOf(

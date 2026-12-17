@@ -35,6 +35,7 @@ object BookAggregate {
 
     /** 這筆紀錄的 ISBN-13：主要的（[Record.isbn]）排第一，其他照原順序。 */
     private fun orderedIsbns(rec: Record): List<String> {
+        if (rec.isMedia) return emptyList() // 影音資料不併，留在各館卡片
         val primary = rec.isbn.takeIf { ISBN13.matches(it) }
         return (listOfNotNull(primary) + rec.isbns.filter { ISBN13.matches(it) }).distinct()
     }

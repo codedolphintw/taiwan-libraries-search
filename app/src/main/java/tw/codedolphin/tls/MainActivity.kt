@@ -393,7 +393,7 @@ class MainActivity : Activity() {
     private fun recordView(r: LibraryResult, rec: Record, key: String): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(4)) }
         box.addView(TextView(this).apply {
-            text = rec.title.ifBlank { "（無書名）" }
+            text = (if (rec.isMedia) "[media] " else "") + rec.title.ifBlank { "（無書名）" }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 3
