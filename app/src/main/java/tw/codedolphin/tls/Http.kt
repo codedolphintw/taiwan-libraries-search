@@ -53,7 +53,11 @@ class HttpSession {
                 if (attempt < 2) Thread.sleep(700L * (attempt + 1))
             }
         }
-        throw last ?: java.net.UnknownHostException(url)
+        // 系統的 DNS 三次都解析不到：改問 DNS-over-HTTPS（1.1.1.1、8.8.8.8），拿到 IP 後直接連，
+        // SNI 和憑證仍然驗證原本的網域。問不到才把原本的錯誤丟出去。
+        val host = URI(url).host
+        val ip = host?.let { DohResolver.lookup(it) } ?: throw (last ?: java.net.UnknownHostException(url))
+        return requestOnce(url, method, body, headers, timeoutMs, tls12, connectIp = ip)
     }
 
     private fun isStaleConnection(e: Throwable): Boolean {
@@ -69,12 +73,26 @@ class HttpSession {
         return false
     }
 
-    private fun requestOnce(url: String, method: String, body: String?, headers: Map<String, String>, timeoutMs: Int, tls12: Boolean = false): String {
+    private fun requestOnce(
+        url: String, method: String, body: String?, headers: Map<String, String>, timeoutMs: Int, tls12: Boolean = false,
+        connectIp: String? = null
+    ): String {
         var current = url
+        val originalHost = URI(url).host
         repeat(5) {
             val uri = URI(current)
-            val conn = URL(current).openConnection() as HttpURLConnection
-            if (tls12 && conn is HttpsURLConnection) conn.sslSocketFactory = Tls12Factory
+            // 只有第一個網域用 DoH 查到的 IP 連；轉址到別的網域時回到系統 DNS
+            val ipUrl = if (connectIp != null && uri.host == originalHost) URL(current).let { URL(it.protocol, connectIp, it.port, it.file) } else null
+            val viaIp = ipUrl != null
+            val conn = (ipUrl ?: URL(current)).openConnection() as HttpURLConnection
+            if (conn is HttpsURLConnection) {
+                if (tls12 || viaIp) conn.sslSocketFactory = TlsFactory(tls12, if (viaIp) originalHost else null)
+                if (viaIp) {
+                    // 憑證鏈仍由系統驗證；網域比對改成對「原本的網域」（連的是 IP，預設比對會拿 IP 去比）
+                    conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, session -> CertHost.matches(originalHost, session) }
+                }
+            }
+            if (viaIp) conn.setRequestProperty("Host", if (uri.port > 0) "$originalHost:${uri.port}" else originalHost)
             conn.instanceFollowRedirects = false
             conn.requestMethod = method
             conn.connectTimeout = timeoutMs
@@ -132,21 +150,93 @@ class HttpSession {
     }
 }
 
-/** 只開 TLS 1.2 的 socket：包住系統預設的工廠，建好 socket 後限制協定版本。 */
-private object Tls12Factory : SSLSocketFactory() {
+/**
+ * 包住系統預設的 TLS 工廠，建好 socket 後調整：[tls12] 只開 TLS 1.2；[sniHost] 把 SNI 設成原本的網域
+ * （用 IP 連線時，不然伺服器不知道要給哪個網站的憑證）。
+ */
+private class TlsFactory(private val tls12: Boolean, private val sniHost: String?) : SSLSocketFactory() {
     private val d = SSLSocketFactory.getDefault() as SSLSocketFactory
-    private fun <T : java.net.Socket> T.v12(): T {
-        (this as? javax.net.ssl.SSLSocket)?.enabledProtocols = arrayOf("TLSv1.2")
+    private fun <T : java.net.Socket> T.tune(): T {
+        (this as? javax.net.ssl.SSLSocket)?.let { s ->
+            if (tls12) s.enabledProtocols = arrayOf("TLSv1.2")
+            if (sniHost != null) s.sslParameters = s.sslParameters.also { it.serverNames = listOf(javax.net.ssl.SNIHostName(sniHost)) }
+        }
         return this
     }
     override fun getDefaultCipherSuites(): Array<String> = d.defaultCipherSuites
     override fun getSupportedCipherSuites(): Array<String> = d.supportedCipherSuites
-    override fun createSocket() = d.createSocket().v12()
-    override fun createSocket(s: java.net.Socket, host: String, port: Int, autoClose: Boolean) = d.createSocket(s, host, port, autoClose).v12()
-    override fun createSocket(host: String, port: Int) = d.createSocket(host, port).v12()
-    override fun createSocket(host: String, port: Int, la: java.net.InetAddress, lp: Int) = d.createSocket(host, port, la, lp).v12()
-    override fun createSocket(host: java.net.InetAddress, port: Int) = d.createSocket(host, port).v12()
-    override fun createSocket(a: java.net.InetAddress, port: Int, la: java.net.InetAddress, lp: Int) = d.createSocket(a, port, la, lp).v12()
+    override fun createSocket() = d.createSocket().tune()
+    override fun createSocket(s: java.net.Socket, host: String, port: Int, autoClose: Boolean) = d.createSocket(s, sniHost ?: host, port, autoClose).tune()
+    override fun createSocket(host: String, port: Int) = d.createSocket(host, port).tune()
+    override fun createSocket(host: String, port: Int, la: java.net.InetAddress, lp: Int) = d.createSocket(host, port, la, lp).tune()
+    override fun createSocket(host: java.net.InetAddress, port: Int) = d.createSocket(host, port).tune()
+    override fun createSocket(a: java.net.InetAddress, port: Int, la: java.net.InetAddress, lp: Int) = d.createSocket(a, port, la, lp).tune()
+}
+
+/** 憑證的網域比對（用 IP 連線時，預設的比對是拿 IP 去比，所以自己對原本的網域比）。只看 SAN 的 DNS 名稱。 */
+object CertHost {
+    fun matches(host: String, session: javax.net.ssl.SSLSession): Boolean = try {
+        (session.peerCertificates.firstOrNull() as? java.security.cert.X509Certificate)?.let { matches(host, it) } ?: false
+    } catch (e: javax.net.ssl.SSLPeerUnverifiedException) {
+        false
+    }
+
+    fun matches(host: String, cert: java.security.cert.X509Certificate): Boolean {
+        val names = try {
+            cert.subjectAlternativeNames.orEmpty()
+        } catch (e: java.security.cert.CertificateParsingException) {
+            return false
+        }
+        return names.any { it.size >= 2 && it[0] == 2 && (it[1] as? String)?.let { n -> matchName(host, n) } == true }
+    }
+
+    /** 完全相同，或萬用字元 `*.example.com` 只代表一層（`a.example.com`，不含 `a.b.example.com`），且至少要兩層網域。 */
+    fun matchName(host: String, pattern: String): Boolean {
+        val h = host.lowercase().trimEnd('.')
+        val p = pattern.lowercase().trimEnd('.')
+        if (!p.startsWith("*.")) return h == p
+        val suffix = p.substring(1) // ".example.com"
+        if (suffix.count { it == '.' } < 2 || !h.endsWith(suffix)) return false
+        val label = h.substring(0, h.length - suffix.length)
+        return label.isNotEmpty() && !label.contains('.')
+    }
+}
+
+/**
+ * 系統 DNS 解析不到時的備援：問 DNS-over-HTTPS 服務（連它們的 IP，不需要先解析）。
+ * 結果記在記憶體裡，同一個網域之後直接用。問不到回 null。
+ */
+object DohResolver {
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val ENDPOINTS = listOf("https://1.1.1.1/dns-query?name=%s&type=A", "https://8.8.8.8/resolve?name=%s&type=A")
+
+    fun lookup(host: String): String? {
+        cache[host]?.let { return it }
+        for (endpoint in ENDPOINTS) {
+            val ip = try {
+                val conn = URL(endpoint.format(java.net.URLEncoder.encode(host, "UTF-8"))).openConnection() as HttpURLConnection
+                conn.connectTimeout = 4000
+                conn.readTimeout = 4000
+                conn.setRequestProperty("Accept", "application/dns-json")
+                parse(conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) })
+            } catch (e: IOException) {
+                null
+            }
+            if (ip != null) { cache[host] = ip; return ip }
+        }
+        return null
+    }
+
+    /** DoH 的 JSON 回應：Answer 裡 type=1 的 A 記錄（type=5 是 CNAME，略過）。 */
+    fun parse(json: String): String? {
+        val answers = org.json.JSONObject(json).optJSONArray("Answer") ?: return null
+        for (i in 0 until answers.length()) {
+            val a = answers.optJSONObject(i) ?: continue
+            val data = a.optString("data")
+            if (a.optInt("type") == 1 && Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(data)) return data
+        }
+        return null
+    }
 }
 
 /** 把例外變成給人看的一句話。 */
