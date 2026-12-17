@@ -603,7 +603,7 @@ class MainActivity : Activity() {
             }
             .setNeutralButton("恢復預設") { _, _ ->
                 prefs.edit().remove("libraries").apply()
-                if (!running) progress.text = "已恢復預設（公共圖書館＋電子書平台，不含大學）。"
+                if (!running) progress.text = "已恢復預設（公共圖書館、大學圖書館、電子書平台全選）。"
             }
             .setNegativeButton("取消", null)
             .show()

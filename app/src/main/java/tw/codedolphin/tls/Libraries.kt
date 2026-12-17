@@ -169,7 +169,7 @@ object Libraries {
     val PUBU_CODES: Map<String, String> = mapOf("hchcc" to "HCHCC", "typl" to "TYRL", "miaoli" to "miaoli")
 
     val defaultSelection: Set<String> =
-        ALL.filter { !it.isUniversity }.map { it.id }.toSet() + EBOOK_CARD_IDS
+        ALL.map { it.id }.toSet() + EBOOK_CARD_IDS
 
     /** 會用到的 App 套件名稱（AndroidManifest 的 <queries> 也要列）。 */
     const val UDN_APP = "com.udn.dp.books.lib.android"
