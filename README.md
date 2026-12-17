@@ -6,10 +6,14 @@
 
 >[!IMPORTANT]
 >禁止用於盜版或違法用途
+>
 >請注意不要請求過於頻繁
 
 >[!NOTE]
 >因為 HyRead 使用 Cloudflare 防護，因此目前不支援查詢
+
+>[!WARNING]
+>建議不要使用 Quad9 DNS(9.9.9.9) 易引發 DNS 解析失敗的問題(高雄市立圖書館尤為嚴重)，可考慮 Cloudflare DNS(1.1.1.1) 或 Google DNS(8.8.8.8) 
 
 **透過單一 App 查詢台灣各圖書館館藏**
 
