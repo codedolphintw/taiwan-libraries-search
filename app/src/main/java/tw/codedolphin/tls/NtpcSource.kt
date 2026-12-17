@@ -111,7 +111,8 @@ class NtpcSource(private val lib: Library, private val web: WebSource?) {
 
     private fun encode(form: JSONObject, keys: Pair<ByteArray, ByteArray>?): String =
         if (keys == null) form.toString()
-        else JSONObject.quote(b64(Crypto.aes(form.toString().toByteArray(Charsets.UTF_8), keys.first, keys.second, true)))
+        // 不能用 JSONObject.quote：它會把 base64 裡的 "/" 跳脫成 "\/"，伺服器收到就回 HTTP 400（實測）。base64 本身沒有需要跳脫的字元。
+        else "\"" + b64(Crypto.aes(form.toString().toByteArray(Charsets.UTF_8), keys.first, keys.second, true)) + "\""
 
     /** 回傳 (key, iv)；伺服器說不加密時回傳 null。 */
     private fun encryptionKeys(): Pair<ByteArray, ByteArray>? {
