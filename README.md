@@ -45,6 +45,19 @@
 | 臺灣師範大學圖書館 | 直接讀取 HTML | ❌ | ❌ | ❌ | ❌ | Innovative WebPAC |
 | 清華大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
 | 成功大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 中央大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 陽明交通大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 東吳大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 銘傳大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 淡江大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 中原大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 中興大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 逢甲大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 高雄科技大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 高雄餐旅大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 中山大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 中正大學圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
+| 國家衛生研究院圖書館 | 直接查詢 | ❌ | ❌ | ❌ | ❌ | Ex Libris Primo |
 
 ✅ 該館與此平台合作　❌ 沒有合作　⚠️ 查詢需登入帳號，本 App 不查詢
 

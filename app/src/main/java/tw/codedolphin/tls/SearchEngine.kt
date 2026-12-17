@@ -7,9 +7,9 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** 同時查多個館，每查完一館就回報一次。 */
 class SearchEngine(private val scraper: WebScraper) {
-    // 執行緒大多在等網路，不吃 CPU。35 個工作（30 館＋5 張電子書卡）要能同時開跑，
+    // 執行緒大多在等網路，不吃 CPU。48 個工作（43 館＋5 張電子書卡）要能同時開跑，
     // 否則排在後面的館要等前面的做完（以前只有 8 條，最慢的幾館會把後面的拖很久）。
-    private val pool = Executors.newFixedThreadPool(40)
+    private val pool = Executors.newFixedThreadPool(64)
     /** 平台卡片要同時問很多館（iRead 18、udn 十幾、Pubu 3），另開一組執行緒，避免和各館查詢互相卡住。 */
     private val fan = Executors.newFixedThreadPool(40)
     private val main = Handler(Looper.getMainLooper())

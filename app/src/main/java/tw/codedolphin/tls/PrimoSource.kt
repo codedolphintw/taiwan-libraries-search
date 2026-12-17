@@ -53,6 +53,19 @@ class PrimoSource(private val lib: Library, private val cfg: Config) {
             "ntu" to Config("886NTU_INST", "886NTU_INST:886NTU_INST_NDE", inLibraryOnly = false),
             "nccu" to Config("886NCCU_INST", "886NCCU_INST:886NCCU_INST", inLibraryOnly = false, nde = false),
             "ncku" to Config("886NCKU_INST", "886NCKU_INST:886NCKU_INST", inLibraryOnly = false, nde = false),
+            "ncu" to Config("886UST_NCU", "886UST_NCU:886UST_NCU", inLibraryOnly = false, nde = false),
+            "nycu" to Config("886UST_NYCU", "886UST_NYCU:886UST_NYCU", inLibraryOnly = false, nde = false),
+            "scu" to Config("886UCO_SCU", "886UCO_SCU:886SCU_INST", inLibraryOnly = false, nde = false),
+            "mcu" to Config("886UCO_MCU", "886UCO_MCU:886MCU_INST", inLibraryOnly = false, nde = false),
+            "tku" to Config("886UCO_TKU", "886UCO_TKU:886TKU_INST", inLibraryOnly = false, nde = false),
+            "cycu" to Config("886CYCU_INST", "886CYCU_INST:886CYCU_INST", inLibraryOnly = false, nde = false),
+            "nchu" to Config("886NCHU_INST", "886NCHU_INST:886NCHU_INST", inLibraryOnly = false, nde = false),
+            "fcu" to Config("886FCU_INST", "886FCU_INST:886FCU_INST", inLibraryOnly = false, nde = false),
+            "nkust" to Config("886NKUST_INST", "886NKUST_INST:86NKUST", inLibraryOnly = false, nde = false),
+            "nkuht" to Config("886NKUHT_INST", "886NKUHT_INST:886NKUHT_INST", inLibraryOnly = false, nde = false),
+            "nsysu" to Config("886NSYSU_INST", "886NSYSU_INST:886NSYSU_INST", inLibraryOnly = false, nde = false),
+            "ccu" to Config("886CCU_INST", "886CCU_INST:886CCU_INST", inLibraryOnly = false, nde = false),
+            "nhri" to Config("886NHRI_INST", "886NHRI_INST:886NHRI_INST", inLibraryOnly = false, nde = false),
             "nthu" to Config("886UST_NTHU", "886UST_NTHU:886UST_NTHU", inLibraryOnly = false, nde = false)
         )
 
