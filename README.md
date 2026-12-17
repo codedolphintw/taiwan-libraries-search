@@ -2,18 +2,18 @@
 
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 [![README](https://img.shields.io/badge/README-Chinese-green)](README.md)
-![Platform](https://img.shields.io/badge/Platform-Android-lightgrey)
+![Platform](https://img.shields.io/badge/Platform-Android-blue)
 
 >[!IMPORTANT]
 >禁止用於盜版或違法用途
 >
->請注意不要請求過於頻繁
+>請注意不要過於頻繁地發送請求
 
 >[!NOTE]
 >因為 HyRead 使用 Cloudflare 防護，因此目前不支援查詢
 
 >[!WARNING]
->建議不要使用 Quad9 DNS(9.9.9.9) 易引發 DNS 解析失敗的問題(高雄市立圖書館尤為嚴重)，可考慮 Cloudflare DNS(1.1.1.1) 或 Google DNS(8.8.8.8) 
+>使用 Quad9 DNS(9.9.9.9/dns.quad9.net) 可能引發 DNS 解析失敗的問題(高雄市立圖書館尤為嚴重)，可考慮 Cloudflare DNS(1.1.1.1/one.one.one.one) 或 Google DNS(8.8.8.8/dns.google) 
 
 **透過單一 App 查詢台灣各圖書館館藏**
 
@@ -69,7 +69,7 @@
 
 可直接下載 Release or 自己編譯
 
-1. 到 [Releases](https://github.com/codedolphintw/taiwan-libraries-search/releases) 下載最新的 `LibraryFinder-<版本>.apk`（有發佈版本時），或自行編譯（見下方「[編譯](#編譯)」）。
+1. 到 [Releases](https://github.com/codedolphintw/taiwan-libraries-search/releases) 下載最新的 APK ，或自行編譯（見下方「[編譯](#編譯)」）。
 2. 安裝。需要 Android 10 以上；第一次安裝時，手機會要求允許「安裝不明應用程式」。
 3. 輸入書名後送出，可切換成作者、ISBN 或關鍵字查詢。每一館的結果會陸續出現，有書在架的館排在最前面。
 4. 每筆結果可按「館藏頁」開該館的書目詳情，或按「用 App 開」用館方 App 開。
