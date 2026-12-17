@@ -49,7 +49,7 @@ class NtnuParseTest {
     @Test
     fun detailIsbn() {
         val page = """<script>params['ISBN'] = id;</script><tr><td>ISBN/ISSN</td><td>9786267757758 (電子資源) : NT580 9786267757857 (PDF)</td></tr>"""
-        assertEquals("9786267757758", NtnuSource.detailIsbn(page))
+        assertEquals("9786267757758 ; 9786267757857", NtnuSource.detailIsbn(page)) // 電子版和紙本版的 ISBN 都留下
         assertEquals("", NtnuSource.detailIsbn("<td>ISBN/ISSN</td><td>1234-5678</td>"))
     }
 }

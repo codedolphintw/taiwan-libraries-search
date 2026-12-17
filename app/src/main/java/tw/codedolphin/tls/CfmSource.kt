@@ -123,7 +123,7 @@ class CfmSource(private val lib: Library) {
                     "title" to title,
                     "author" to (p("作者").firstOrNull() ?: ""),
                     "year" to year,
-                    "isbn" to (p("ISBN(?:/ISSN)?").firstOrNull()?.split(",")?.firstOrNull()?.trim() ?: ""),
+                    "isbn" to p("ISBN(?:/ISSN)?").joinToString(" ; "),
                     "holdNum" to hold,
                     "type" to type
                 )

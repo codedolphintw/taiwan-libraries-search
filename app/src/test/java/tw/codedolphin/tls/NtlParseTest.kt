@@ -32,6 +32,20 @@ class NtlParseTest {
         assertEquals("005000817", h["docid"])
     }
 
+    @Test fun electronicRecordKeepsTitleButIsFlagged() {
+        // 電子書的標記在責任敘述後面：以前取 " / " 前半，標記就掉了，電子記錄被當成紙本併進書卡
+        val html = """<ul class="searchResult list-group">
+            <li class="list-group-item px-0"> <input value="2986838">
+              <h2><span><a href="/detail/2986838/?&seq=5"> 原子習慣 細微改變帶來巨大成就的實證法則 / 詹姆斯.克利爾(James Clear)作 ; 蔡世偉譯 [電子資源] : </a></span></h2>
+              <p class="my-0">作者 ：克利爾 (Clear, James)</p>
+              <p class="my-0">出版 ： 臺北市 :方智,2019[民108] </p>
+              <p id="detial_001002759"> </p></li></ul>"""
+        val h = NtlSource.parseSearch(html).second.single()
+        assertEquals("原子習慣 細微改變帶來巨大成就的實證法則", h["title"])
+        assertEquals("1", h["eres"])
+        assertEquals("", NtlSource.parseSearch(searchHtml).second.single()["eres"])
+    }
+
     @Test fun items() {
         val arr = JSONArray(
             """[

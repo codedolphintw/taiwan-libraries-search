@@ -41,6 +41,7 @@ class NtlSource(private val lib: Library) {
                     "" // 讀不到只是少一個 ISBN：這筆留在「沒有 ISBN」的卡片，不影響館藏
                 },
                 detailUrl = "$base/detail/${h["sid"]}/",
+                isEResource = h["eres"] == "1",
                 copies = copies ?: emptyList(),
                 // 搜尋頁的冊數有時和逐冊清單對不上，逐冊讀得到時以逐冊為準
                 listCounts = if (copies == null) c else null,
@@ -98,7 +99,7 @@ class NtlSource(private val lib: Library) {
             val text = html.replace(Regex("<script.*?</script>", RegexOption.DOT_MATCHES_ALL), " ")
                 .replace(Regex("<[^>]+>"), " ")
             val seg = Regex("""ISBN\s*[：:]\s*(.{0,80})""").find(text)?.groupValues?.get(1) ?: return ""
-            return Isbn.valid(seg)
+            return Isbn.all(seg).joinToString(" ; ")
         }
 
         /** 搜尋結果頁：每筆的系統號、題名、作者、年份、Aleph docid。 */
@@ -116,7 +117,8 @@ class NtlSource(private val lib: Library) {
                     .find(b)?.groupValues?.get(1)?.let { clean(it) }.orEmpty()
                 mapOf(
                     "sid" to a.groupValues[1],
-                    "title" to full.split(" / ")[0].trim(),
+                    "title" to Titles.display(full),
+                    "eres" to if (full.contains("[電子資源]")) "1" else "",
                     "author" to p("作者"),
                     "year" to (Regex("""(\d{4})""").findAll(p("出版")).lastOrNull()?.value ?: ""),
                     "docid" to (Regex("""id="detial_(\d+)"""").find(b)?.groupValues?.get(1) ?: ""),

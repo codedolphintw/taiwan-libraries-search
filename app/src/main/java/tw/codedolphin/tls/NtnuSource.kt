@@ -44,7 +44,7 @@ class NtnuSource(private val lib: Library) {
             val text = html.replace(Regex("<script.*?</script>", RegexOption.DOT_MATCHES_ALL), " ")
                 .replace(Regex("<[^>]+>"), " ")
             val seg = Regex("""ISBN/ISSN\s*(.{0,120})""").find(text)?.groupValues?.get(1) ?: return ""
-            return Isbn.valid(seg)
+            return Isbn.all(seg).joinToString(" ; ")
         }
 
         fun parse(html: String, base: String): Pair<Int?, List<Record>> {
@@ -71,7 +71,7 @@ class NtnuSource(private val lib: Library) {
                 )
             }.toList()
             return Record(
-                title = title,
+                title = Titles.display(title),
                 author = author,
                 year = year,
                 detailUrl = "$base/holding/" + EbookSources.unescape(link.groupValues[1]),

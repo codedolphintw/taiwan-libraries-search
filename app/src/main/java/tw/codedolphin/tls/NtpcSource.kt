@@ -75,7 +75,7 @@ class NtpcSource(private val lib: Library, private val web: WebSource?) {
             "sid" to b.optString("mId"),
             "title" to b.optString("title"),
             "author" to arr("authors").distinct().let { a -> a.filter { x -> a.none { it != x && it.startsWith(x) } } }.joinToString("、"),
-            "isbn" to arr("isbns").firstOrNull().orEmpty(),
+            "isbn" to arr("isbns").joinToString(" ; "),
             "year" to b.optString("year"),
             "feaName" to if (isE) "eresource" else "book",
             "holdNum" to b.optInt("itemCount", 0).toString(),

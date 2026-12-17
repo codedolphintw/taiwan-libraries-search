@@ -7,19 +7,28 @@ object Isbn {
     /** 同 [normalize]，但找不到有效 ISBN 時回空字串（用在「這段文字裡有沒有 ISBN」的判斷，ISSN 等不算）。 */
     fun valid(raw: String): String = normalize(raw).takeIf { it.length == 13 && it.all { c -> c.isDigit() } } ?: ""
 
+    /** 文字裡所有通過檢查碼的 ISBN，10 碼一律換成 13 碼，去掉重複（同一本的 10 碼和 13 碼只算一個），照出現順序。 */
+    fun all(raw: String): List<String> {
+        val out = LinkedHashSet<String>()
+        for (m in CANDIDATE.findAll(raw)) toValid13(m.value)?.let { out += it }
+        if (out.isEmpty()) valid(raw).takeIf { it.isNotEmpty() }?.let { out += it } // 首尾相連的寫法
+        return out.toList()
+    }
+
+    private fun toValid13(candidate: String): String? {
+        val d = candidate.filter { it.isDigit() || it == 'X' || it == 'x' }.uppercase()
+        return when (d.length) {
+            13 -> d.takeIf { d.all { c -> c.isDigit() } && check13(d) }
+            10 -> to13(d)
+            else -> null
+        }
+    }
+
     /** 取第一個通過檢查碼的 ISBN（10 碼轉 13 碼）。一個都找不到就原樣回傳，不丟掉來源給的字。 */
     fun normalize(raw: String): String {
         val s = raw.trim()
         if (s.isEmpty()) return ""
-        for (m in CANDIDATE.findAll(s)) {
-            val d = m.value.filter { it.isDigit() || it == 'X' || it == 'x' }.uppercase()
-            val v = when (d.length) {
-                13 -> d.takeIf { d.all { c -> c.isDigit() } && check13(d) }
-                10 -> to13(d)
-                else -> null
-            }
-            if (v != null) return v
-        }
+        for (m in CANDIDATE.findAll(s)) toValid13(m.value)?.let { return it }
         // 嘉義市把多個 ISBN 首尾相連、沒有分隔（97862677578576267757854978…）：從 978／979 開頭找第一個過檢查碼的 13 碼
         val digits = s.filter { it.isDigit() }
         for (i in 0..(digits.length - 13)) {

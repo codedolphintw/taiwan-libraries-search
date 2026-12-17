@@ -33,6 +33,8 @@ data class Record(
     val author: String = "",
     val year: String = "",
     val isbn: String = "",
+    /** 這筆紀錄列出的所有 ISBN-13（含換算過的 10 碼），[isbn] 是其中第一個。併書用。 */
+    val isbns: List<String> = emptyList(),
     val detailUrl: String,
     val copies: List<Copy> = emptyList(),
     /** 館藏清單沒抓到時，用搜尋結果頁上的數字（館藏數量／在館數量等）當備援。 */

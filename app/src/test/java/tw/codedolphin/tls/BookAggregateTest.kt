@@ -10,6 +10,41 @@ class BookAggregateTest {
         Record(title = title, isbn = isbn, detailUrl = "u", isEResource = e, listCounts = ListCounts(total = 3, available = avail))
     private fun res(id: String, vararg r: Record) = LibraryResult(lib(id), records = r.toList())
 
+    private val a = "9789861755267"; private val b = "9789861757278"; private val c = "9789861757254"
+    private val d = "9786263901766"; private val f = "9786263051829"
+
+    private fun multi(title: String, vararg isbns: String, e: Boolean = false) =
+        Record(title = title, isbn = isbns.first(), isbns = isbns.toList(), detailUrl = "u", isEResource = e, listCounts = ListCounts(total = 1, available = 1))
+
+    @Test
+    fun anyListedIsbnLinksRecordsButBigSetsDoNot() {
+        // 一館的紀錄同時列兩個 ISBN（兩個版本），另一館只有其中一個：同一本
+        val g = BookAggregate.group(listOf(res("tpml", multi("甲", a, b)), res("typl", multi("甲", b)), res("ntl", multi("甲", a))))
+        assertEquals(1, g.books.size)
+        assertEquals(3, g.books.single().holders.size)
+        // 電子書紀錄列了紙本和電子 ISBN：只和同為電子的連，不連到紙本
+        val e = BookAggregate.group(listOf(res("tpml", multi("乙", c, a, e = true)), res("typl", multi("乙", c, e = true)), res("ntl", multi("乙", a))))
+        assertEquals(listOf(2, 1), e.books.sortedByDescending { it.holders.size }.map { it.holders.size })
+        // 套書列了 4 個以上 ISBN：只認第一個，不把各冊連成一本
+        val set = BookAggregate.group(listOf(res("tpml", multi("套書", a, b, c, d)), res("typl", multi("第二冊", b)), res("ntl", multi("第一冊", a))))
+        assertEquals(2, set.books.size)
+        assertEquals(setOf(listOf("tpml", "ntl"), listOf("typl")), set.books.map { bk -> bk.holders.map { it.library.id } }.toSet())
+    }
+
+    @Test
+    fun titleIsWhatMostLibrariesUse() {
+        // 排最前面的館用了少數人的寫法（冊次、尾巴的 " /"）：書卡標題取多數館的寫法
+        val g = BookAggregate.group(listOf(
+            res("ncl", multi("哈利波特. 1. 神秘的魔法石 /", a)),
+            res("tpml", multi("哈利波特 : 神秘的魔法石", a)),
+            res("typl", multi("哈利波特 : 神秘的魔法石", a))
+        ))
+        assertEquals("哈利波特 : 神秘的魔法石", g.books.single().title)
+        // 標點、全半形不同算同一種；一樣多取先出現的
+        val h = BookAggregate.group(listOf(res("tpml", multi("甲：乙", a)), res("typl", multi("甲 : 乙", a)), res("ntl", multi("丙", a))))
+        assertEquals("甲：乙", h.books.single().title)
+    }
+
     @Test
     fun groupsByIsbnAndKind() {
         val atomic = "9789861755267"

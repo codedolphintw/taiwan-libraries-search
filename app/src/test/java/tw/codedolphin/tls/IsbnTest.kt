@@ -19,4 +19,14 @@ class IsbnTest {
         assertEquals("不是ISBN", Isbn.normalize("不是ISBN"))
         assertEquals("", Isbn.normalize("  "))
     }
+
+    @Test
+    fun allKeepsEveryValidIsbnOnce() {
+        // 10 碼和 13 碼是同一本：只算一個；檢查碼錯的不算；順序照出現的先後
+        assertEquals(listOf("9789861755267"), Isbn.all("9789861755267 、 9861755268"))
+        assertEquals(listOf("9789861757254", "9789861757278"), Isbn.all("9789861757254(EPUB) ; 9789861757278"))
+        assertEquals(listOf("9789863190745"), Isbn.all("9789863190000 ; 9789863190745"))
+        assertEquals(listOf("9786267757857"), Isbn.all("9786267757857626775785497862677577586267757757")) // 首尾相連
+        assertEquals(emptyList<String>(), Isbn.all("不是ISBN 1234-5678"))
+    }
 }

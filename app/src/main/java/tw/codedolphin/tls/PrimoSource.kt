@@ -116,7 +116,7 @@ class PrimoSource(private val lib: Library, private val cfg: Config) {
                     "title" to HyLibSource.cleanTitle(display.first("title").substringBefore(" / ")),
                     "author" to authors.joinToString("; ").replace(Regex("[$][$]Q.*"), "").trim(),
                     "year" to (Regex("""\d{4}""").find(display.first("creationdate"))?.value ?: ""),
-                    "isbn" to addata.first("isbn"),
+                    "isbn" to addata.all("isbn").joinToString(" ; "),
                     "eres" to if (cats.any { it.startsWith("Alma-E") || it.startsWith("Alma-D") || it.contains("Remote") }) "1" else "0",
                     "holdNum" to copies.size.toString(),
                     "feaName" to if (copies.isEmpty() && cats.none { it == "Alma-P" }) "eresource" else ""
