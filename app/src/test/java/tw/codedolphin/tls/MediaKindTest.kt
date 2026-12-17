@@ -25,4 +25,17 @@ class MediaKindTest {
         assertEquals(true, MediaKind.fromHyLibFea("fea.media"))
         assertEquals(false, MediaKind.fromHyLibFea("fea.book"))
     }
+
+    @Test fun fromHyLibRow() {
+        listOf(
+            Triple("g", "1張DVD(約161分) :有聲, 彩色 ;4 3/4吋", true),
+            Triple("a", "2張DVD(約153分鐘) : 彩圖 ; 19公分2張DVD", true),   // DVD 編成圖書類型
+            Triple("a", "片長130分", true),
+            Triple("j", "", true),
+            Triple("a", "213面 : 圖 ; 21公分", false),
+            Triple("a", "213面 ; 21公分 + 1片DVD", false),                 // 書附光碟
+            Triple("a", "2冊 : 圖 ; 21公分", false),
+            Triple("", "", false)
+        ).forEach { (c, d, want) -> assertEquals("$c / $d", want, MediaKind.fromHyLibRow(c, d)) }
+    }
 }

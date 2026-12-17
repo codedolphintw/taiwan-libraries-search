@@ -56,6 +56,7 @@ class NtpcSource(private val lib: Library, private val web: WebSource?) {
                 copies = copies ?: emptyList(),
                 listCounts = if (isE) null else counts,
                 isEResource = isE,
+                isMedia = MediaKind.fromHyLibFea(r["feaName"].orEmpty()),
                 note = when {
                     isE -> "電子書／電子資源，請開館藏頁借閱"
                     copies == null && (counts.total ?: 0) > 0 -> "逐冊狀態讀取失敗，下面是搜尋結果上的冊數"
@@ -77,7 +78,11 @@ class NtpcSource(private val lib: Library, private val web: WebSource?) {
             "author" to arr("authors").distinct().let { a -> a.filter { x -> a.none { it != x && it.startsWith(x) } } }.joinToString("、"),
             "isbn" to arr("isbns").joinToString(" ; "),
             "year" to b.optString("year"),
-            "feaName" to if (isE) "eresource" else "book",
+            "feaName" to when {
+                isE -> "eresource"
+                b.optString("recordType").let { it.contains("視聽") || it.contains("影音") } -> "media"
+                else -> "book"
+            },
             "holdNum" to b.optInt("itemCount", 0).toString(),
             "onShelveNum" to b.optInt("onshelfItemCount", 0).toString()
         )

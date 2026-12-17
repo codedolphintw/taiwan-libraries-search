@@ -593,7 +593,7 @@ class MainActivity : Activity() {
         val labels = all.map { l ->
             val how = when {
                 l.id in EBOOK_CARD_IDS -> "電子書"
-                l.platform == Platform.HYLIB || l.platform == Platform.NTL_CIS || l.platform == Platform.PRIMO || l.id == "ntpc" -> "直接查詢"
+                l.platform == Platform.HYLIB || l.platform == Platform.NTL_CIS || l.platform == Platform.PRIMO || l.platform == Platform.NTNU_HOLDING || l.id == "ntpc" -> "直接查詢"
                 l.platform == Platform.MIRACLE_RWD -> "網頁讀取"
                 l.id == "klccab" -> "直接查詢"
                 l.platform == Platform.CFM -> "直接查詢，未實測"

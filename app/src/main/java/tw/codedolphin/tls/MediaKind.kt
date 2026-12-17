@@ -19,4 +19,15 @@ object MediaKind {
 
     /** HyLib 的 feaName 結尾（book／media／brj／eresource／other）。 */
     fun fromHyLibFea(feaName: String): Boolean = feaName.substringAfterLast('.').equals("media", true)
+
+    private val DESC_MARK = Regex("""DVD|VCD|CD|藍光|影碟|錄影帶|片長|\d\s*(?:分鐘|分|min)""", RegexOption.IGNORE_CASE)
+
+    /**
+     * HyLib 搜尋列的 ExecCode1（MARC 紀錄類型：g 投影媒體、i／j 錄音）和 description（載體形態，例如「2張DVD(約161分)」）。
+     * 有些館（桃園）沒有 feaName，而且有些 DVD 編成圖書類型（ExecCode1 是 a），所以兩個都看；書附的光碟（description 的「+」之後）不算。
+     */
+    fun fromHyLibRow(execCode1: String, description: String): Boolean =
+        execCode1.lowercase() in setOf("g", "i", "j") ||
+            // 只看主要載體：「213面 ; 21公分 + 1片DVD」是附光碟的書，不是影音
+            DESC_MARK.containsMatchIn(description.substringBefore('+').substringBefore('附'))
 }

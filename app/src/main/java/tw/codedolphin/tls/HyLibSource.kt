@@ -97,7 +97,7 @@ class HyLibSource(private val lib: Library) {
                 listCounts = if (isE) null else rowCounts(r)
                     ?: Classifier.listCounts(r.entries.joinToString(" ") { "${it.key} : ${it.value}" }),
                 isEResource = isE || eByCopies,
-                isMedia = MediaKind.fromHyLibFea(r["feaName"].orEmpty()),
+                isMedia = MediaKind.fromHyLibFea(r["feaName"].orEmpty()) || MediaKind.fromHyLibRow(r["ExecCode1"].orEmpty(), r["description"].orEmpty()),
                 note = when {
                     isE || eByCopies -> "電子書／電子資源，請開館藏頁借閱"
                     copies == null -> "逐冊狀態讀取失敗，請開館藏頁查看"
