@@ -14,6 +14,14 @@ object Titles {
     fun display(raw: String): String =
         raw.replace(MARK, " ").replace(RESPONSIBILITY, "").replace(SPACES, " ").trim().trimEnd(':', '/', ',', ' ')
 
+    /** 各館對同一本書的寫法不同：取最多館用的那種（比對用的寫法相同算同一種），一樣多取先出現的；回顯示用的寫法。 */
+    fun pickMajority(titles: List<String>): String {
+        val byKey = LinkedHashMap<String, MutableList<String>>()
+        for (t in titles) byKey.getOrPut(key(t)) { mutableListOf() } += t
+        val best = byKey.values.maxByOrNull { it.size } ?: return ""
+        return display(best.first()).ifBlank { best.first() }
+    }
+
     /**
      * 比對用：全半形統一、英文轉小寫、臺／台統一，標點和空白全去掉，文字和數字一個都不少。
      * 所以「原子習慣」和「原子習慣 Workbook」不同，「哈利波特1」和「哈利波特2」不同，

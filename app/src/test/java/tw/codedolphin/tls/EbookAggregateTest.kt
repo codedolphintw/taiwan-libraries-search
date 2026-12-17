@@ -23,6 +23,42 @@ class EbookAggregateTest {
         assertEquals("2 館有，1 館現在可借", top.availability)
     }
 
+    private fun cloud(t: String, url: String, vararg isbns: String) =
+        EbookItem("台灣雲端書庫", t, url = url, availability = "計次借閱", available = true, isbns = isbns.toList())
+
+    @Test fun isbnFirstThenUniqueTitle() {
+        val a = "9789861755267"; val b = "9789861757278"; val c = "9789861757254"
+        val r = EbookSources.aggregate(
+            "台灣雲端書庫", listOf(
+                // 書名寫法不同但 ISBN 對得上；一筆列了兩個 ISBN，把另一本（共用 b）也連起來
+                "甲館" to listOf(cloud("原子習慣", "a1", a, b)),
+                "乙館" to listOf(cloud("原子習慣：細微改變帶來巨大成就的實證法則", "b1", a), cloud("怡慧老師的原子習慣實踐之旅", "b2", c, b)),
+                // 沒有 ISBN：書名剛好只對上一本有 ISBN 的書，併進去
+                "丙館" to listOf(cloud("原子習慣", "c1"))
+            )
+        )
+        assertEquals(1, r.size)
+        assertEquals(setOf("甲館", "乙館", "丙館"), r.single().holders.map { it.library }.toSet())
+        assertEquals(setOf(a, b, c), r.single().isbns.toSet())
+    }
+
+    @Test fun sameTitleDifferentIsbnStaysApart() {
+        val r = EbookSources.aggregate(
+            "台灣雲端書庫", listOf("甲館" to listOf(cloud("原子習慣", "a1", "9789861755267")), "乙館" to listOf(cloud("原子習慣", "b1", "9786263901766")))
+        )
+        assertEquals(2, r.size)
+    }
+
+    @Test fun ambiguousTitleWithoutIsbnStaysApart() {
+        val r = EbookSources.aggregate(
+            "台灣雲端書庫", listOf(
+                "甲館" to listOf(cloud("原子習慣", "a1", "9789861755267"), cloud("原子習慣", "a2", "9786263901766")),
+                "乙館" to listOf(cloud("原子習慣", "b1"))
+            )
+        )
+        assertEquals(3, r.size) // 乙館那筆分不出是哪一本，自己一張
+    }
+
     @Test fun titleKeyIgnoresPunctuationAndTai() {
         assertEquals(EbookSources.titleKey("臺灣史 (上)"), EbookSources.titleKey("台灣史（上）"))
     }

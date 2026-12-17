@@ -100,6 +100,8 @@ data class EbookItem(
     val availability: String,
     val available: Boolean?,
     val appPackages: List<String> = emptyList(),
+    /** 平台給的 ISBN-13（搜尋結果就有的才算；沒有就空）。併書時優先於書名。 */
+    val isbns: List<String> = emptyList(),
     /** 平台卡片用：哪些館有這本，各館的借閱狀態與書頁。 */
     val holders: List<EbookHolder> = emptyList()
 )

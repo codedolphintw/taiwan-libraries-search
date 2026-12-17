@@ -53,14 +53,6 @@ object BookAggregate {
         return (listOf(primary) + linking).distinct().map { "$it|$kind" }
     }
 
-    /** 各館對同一本書的寫法不同：取最多館用的那種（比對用的寫法相同算同一種），一樣多就取先出現的。 */
-    private fun pickTitle(holders: List<BookHolder>): String {
-        val byKey = LinkedHashMap<String, MutableList<String>>()
-        for (h in holders) byKey.getOrPut(Titles.key(h.record.title)) { mutableListOf() } += h.record.title
-        val best = byKey.values.maxByOrNull { it.size } ?: return ""
-        return Titles.display(best.first()).ifBlank { best.first() }
-    }
-
     /**
      * 有 ISBN 的紀錄併成書；沒有 ISBN 的紀錄維持原本「一館一張卡」的樣子留在 rest。
      * 電子書平台卡片、查詢失敗、查不到、只有連結的館也留在 rest。
@@ -96,7 +88,7 @@ object BookAggregate {
             )
             Book(
                 isbn = keysOf(g.first).first().substringBefore("|"), electronic = g.first.isEResource,
-                title = pickTitle(g.holders), author = g.first.author, year = g.first.year,
+                title = Titles.pickMajority(g.holders.map { it.record.title }), author = g.first.author, year = g.first.year,
                 holders = holders
             )
         }.sortedWith(

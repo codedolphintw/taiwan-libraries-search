@@ -148,6 +148,9 @@ object EbookSources {
                 platform = "台灣雲端書庫",
                 title = unescape(f.optString("title")),
                 author = author,
+                // isbn 欄是紙本、電子版的 ISBN 混在一起的陣列，也會有雜誌條碼（977 開頭）和內部編號，只留書的 ISBN-13
+                isbns = Isbn.all(f.optJSONArray("isbn")?.let { a -> (0 until a.length()).joinToString(" ; ") { a.optString(it) } }.orEmpty())
+                    .filter { it.startsWith("978") || it.startsWith("979") },
                 url = "https://www.ebookservice.tw/${code.second}/book/${h.optString("id")}",
                 availability = "計次借閱，不用排隊（依該館每月額度）",
                 available = true,
@@ -157,23 +160,45 @@ object EbookSources {
         return out
     }
 
-    /** 比對用的書名：去掉空白標點、臺→台、全形轉半形、大小寫不分。 */
-    fun titleKey(t: String): String =
-        java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFKC)
-            .replace('臺', '台').lowercase()
-            .replace(Regex("[\\s\\p{P}\\p{S}]"), "")
+    /** 比對用的書名，規則和書卡共用（[Titles.key]）：標點空白全半形大小寫臺台不分，文字和數字一個都不能少。 */
+    fun titleKey(t: String): String = Titles.key(t)
+
+    /** 一筆列了超過這個數量 ISBN 的是套書或合集，只用第一個，免得把各冊連成同一本。 */
+    private const val MAX_LINKING_ISBNS = 3
 
     /**
      * 把各館在同一平台查到的書合併成一本一筆，底下列出哪幾館有、各館能不能借。
+     * 先看 ISBN：任何一個對得上就是同一本。沒有 ISBN 的才看書名，而且只在書名剛好對上一本有 ISBN 的書
+     * （不是兩本以上）時併進去，不然就自己用書名併。
      * 排序：各館結果裡最前面的名次（相關度）優先，同名次再看有幾館可借。
      */
     fun aggregate(platform: String, perLib: List<Pair<String, List<EbookItem>>>, max: Int = 8): List<EbookItem> {
-        data class G(val first: EbookItem, var best: Int, val holders: MutableList<EbookHolder>)
+        class G(val first: EbookItem, var best: Int, val holders: MutableList<EbookHolder>, val items: MutableList<EbookItem>)
+        val parent = HashMap<String, String>()
+        fun find(x: String): String {
+            var r = parent.getOrPut(x) { x }
+            while (r != parent.getValue(r)) r = parent.getValue(r)
+            var c = x
+            while (c != r) { val n = parent.getValue(c); parent[c] = r; c = n }
+            return r
+        }
+        fun linking(e: EbookItem) = if (e.isbns.size <= MAX_LINKING_ISBNS) e.isbns else e.isbns.take(1)
+        val all = perLib.flatMap { (_, items) -> items }
+        for (e in all) { val ids = linking(e); ids.forEach { find(it) }; ids.drop(1).forEach { parent[find(it)] = find(ids[0]) } }
+        // 書名 -> 有 ISBN 的書（以 ISBN 群的代表表示）
+        val isbnGroupsByTitle = HashMap<String, MutableSet<String>>()
+        for (e in all) if (e.isbns.isNotEmpty()) isbnGroupsByTitle.getOrPut(titleKey(e.title)) { mutableSetOf() } += find(e.isbns[0])
+        fun groupKey(e: EbookItem): String {
+            if (e.isbns.isNotEmpty()) return "i:" + find(e.isbns[0])
+            val t = titleKey(e.title)
+            val hit = isbnGroupsByTitle[t]
+            return if (hit != null && hit.size == 1) "i:" + hit.first() else "t:" + t.ifEmpty { e.url }
+        }
         val groups = LinkedHashMap<String, G>()
         for ((libName, items) in perLib) for ((i, e) in items.withIndex()) {
-            val k = titleKey(e.title).ifEmpty { e.url }
-            val g = groups.getOrPut(k) { G(e, i, mutableListOf()) }
+            val g = groups.getOrPut(groupKey(e)) { G(e, i, mutableListOf(), mutableListOf()) }
             g.best = minOf(g.best, i)
+            g.items += e
             if (g.holders.none { it.library == libName }) g.holders += EbookHolder(libName, e.availability, e.available, e.url)
         }
         return groups.values
@@ -185,12 +210,13 @@ object EbookSources {
                 val ok = hs.count { it.available == true }
                 EbookItem(
                     platform = platform,
-                    title = g.first.title,
+                    title = Titles.pickMajority(g.items.map { it.title }),
                     author = g.first.author,
                     url = hs.first().url,
                     availability = if (ok > 0) "${hs.size} 館有，$ok 館現在可借" else "${hs.size} 館有，目前都借出",
                     available = if (ok > 0) true else if (hs.any { it.available == false }) false else null,
                     appPackages = g.first.appPackages,
+                    isbns = g.items.flatMap { it.isbns }.distinct(),
                     holders = hs
                 )
             }
