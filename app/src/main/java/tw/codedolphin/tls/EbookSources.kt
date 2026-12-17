@@ -21,7 +21,7 @@ object EbookSources {
             SearchMode.KEYWORD -> "FullText"
         }
         val query = "query search(\$form: SearchForm!) { result: search(form: \$form) { " +
-            "data { id title author pubyear status { canBorrow canReserve } " +
+            "data { id title author pubyear isbn status { canBorrow canReserve } " +
             "authorization { reservations libraryLicenses { libraryCode libraryName licensedCopies availableCopies } } } " +
             "info { total } } }"
         val vars = JSONObject().put(
@@ -62,6 +62,7 @@ object EbookSources {
                 platform = "國資圖電子書",
                 title = HyLibSource.cleanTitle(b.optString("title")),
                 author = b.optString("author"),
+                isbns = bookIsbns(b.optString("isbn")),
                 url = "$origin/book/${b.optString("id")}",
                 availability = parts.joinToString("・").ifEmpty { if (canBorrow == true) "可借" else "目前借不到" },
                 available = canBorrow,
@@ -69,6 +70,38 @@ object EbookSources {
             )
         }
         return out
+    }
+
+    /** 只留書的 ISBN-13（978／979 開頭）：雜誌條碼（977）和內部編號不算。 */
+    fun bookIsbns(raw: String): List<String> = Isbn.all(raw).filter { it.startsWith("978") || it.startsWith("979") }
+
+    /** 書頁上「ISBN」字樣後面接著的 ISBN（iRead、Pubu 的書頁有標籤）。書頁其他地方（推薦的書）的不算。 */
+    fun isbnsAfterLabel(html: String): List<String> {
+        val text = html.replace(Regex("<script.*?</script>", RegexOption.DOT_MATCHES_ALL), " ").replace(Regex("<[^>]+>"), " ")
+        // 標籤和數字之間只能隔符號、空白（不能夾別的字），標籤後面是空的就不去拿旁邊別本書的號碼
+        for (m in ISBN_AFTER_LABEL.findAll(text)) {
+            val found = bookIsbns(m.groupValues[1])
+            if (found.isNotEmpty()) return found
+        }
+        return emptyList()
+    }
+
+    private val ISBN_AFTER_LABEL = Regex("""ISBN(?:/ISSN)?[^A-Za-z0-9\u4e00-\u9fff]{0,400}([0-9][0-9\- ]{9,20}[0-9Xx])""")
+
+    private val udnIsbnCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    /**
+     * udn 的書頁沒有 ISBN 標籤（網頁用 JS 畫，原始碼裡只有一串資料），整頁只有紙本和電子版兩個 ISBN，全取。
+     * 同一本書各館的書 id（iid）一樣，每個 iid 只讀一次；讀不到不記，下次再試。
+     */
+    private fun udnIsbns(code: String, iid: String): List<String> {
+        udnIsbnCache[iid]?.let { return it }
+        val found = try {
+            val page = HttpSession().get("https://reading.udn.com/udnlib/$code/B/$iid", timeoutMs = 20000)
+            bookIsbns(Regex("97[89]\\d{10}").findAll(page).map { it.value }.distinct().joinToString(" ; "))
+        } catch (e: Exception) { return emptyList() }
+        udnIsbnCache[iid] = found
+        return found
     }
 
     /** udn 讀書館：各館有自己的 siteId。copy/maxCopy 是可借冊數/總冊數。 */
@@ -106,22 +139,20 @@ object EbookSources {
         val j = JSONObject(HttpSession().get(url))
         if (j.optInt("status") != 200) throw IllegalStateException("udn 回應 ${j.optInt("status")}")
         val products = j.optJSONObject("data")?.optJSONArray("products") ?: return emptyList()
-        val out = mutableListOf<EbookItem>()
-        for (i in 0 until minOf(max, products.length())) {
-            val p = products.getJSONObject(i)
+        return (0 until minOf(max, products.length())).map { products.getJSONObject(it) }.parallelMap { p ->
             val has = p.optString("hasCopy") == "Y"
             val copy = p.optString("copy")
             val maxCopy = p.optString("maxCopy")
-            out += EbookItem(
+            EbookItem(
                 platform = "udn 讀書館",
                 title = unescape(p.optString("name")),
                 url = "https://reading.udn.com/udnlib/$code/B/${p.optString("iid")}",
                 availability = if (has) "可借 $copy/$maxCopy" else "已全部借出（共 $maxCopy 冊），可預約",
                 available = has,
-                appPackages = listOf(Libraries.UDN_APP)
+                appPackages = listOf(Libraries.UDN_APP),
+                isbns = udnIsbns(code, p.optString("iid"))
             )
         }
-        return out
     }
 
     /** 台灣雲端書庫（遠流）：計次借閱，不用排隊，沒有逐冊狀態。 */
@@ -199,7 +230,7 @@ object EbookSources {
             val g = groups.getOrPut(groupKey(e)) { G(e, i, mutableListOf(), mutableListOf()) }
             g.best = minOf(g.best, i)
             g.items += e
-            if (g.holders.none { it.library == libName }) g.holders += EbookHolder(libName, e.availability, e.available, e.url)
+            if (g.holders.none { it.library == libName }) g.holders += EbookHolder(libName, e.availability, e.available, e.url, e.title)
         }
         return groups.values
             .sortedWith(compareBy<G> { it.best }.thenByDescending { g -> g.holders.count { it.available == true } }

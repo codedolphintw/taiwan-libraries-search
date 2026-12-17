@@ -59,6 +59,22 @@ class EbookAggregateTest {
         assertEquals(3, r.size) // 乙館那筆分不出是哪一本，自己一張
     }
 
+    @Test fun holdersKeepTheTitleEachLibraryReturned() {
+        val r = EbookSources.aggregate("udn 讀書館", listOf(
+            "甲館" to listOf(item("原子習慣：細微改變", true, "a1")), "乙館" to listOf(item("原子習慣 細微改變", true, "b1"))
+        ))
+        assertEquals(listOf("原子習慣：細微改變", "原子習慣 細微改變"), r.single().holders.map { it.title })
+    }
+
+    @Test fun isbnHelpers() {
+        // 只留書的 ISBN：雜誌條碼（977）和內部編號不算
+        assertEquals(listOf("9786263051829", "9786263051997"), EbookSources.bookIsbns("9786263051829 ; 9786263051997 ; 9771813239000 ; 16847326"))
+        // 書頁上「ISBN」字樣後面的才算，前面推薦書的不算
+        val page = """<p>推薦 9789861755267</p><div class="col-4"><span>ISBN/ISSN</span></div><div class="col-8"><span>9786267902363</span></div>"""
+        assertEquals(listOf("9786267902363"), EbookSources.isbnsAfterLabel(page))
+        assertEquals(emptyList<String>(), EbookSources.isbnsAfterLabel("<span>ISBN</span><span>無</span> 9789861755267"))
+    }
+
     @Test fun titleKeyIgnoresPunctuationAndTai() {
         assertEquals(EbookSources.titleKey("臺灣史 (上)"), EbookSources.titleKey("台灣史（上）"))
     }

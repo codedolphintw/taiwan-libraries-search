@@ -44,7 +44,8 @@ object IreadSource {
         val (_, hits) = parseList(http.get(searchUrl(q, code), timeoutMs = 25000))
         return hits.take(max).map { h ->
             val url = detailUrl(h["id"]!!, code)
-            val types = try { parseLendTypes(HttpSession().get(url)) } catch (e: Exception) { null }
+            val page = try { HttpSession().get(url) } catch (e: Exception) { null }
+            val types = page?.let { parseLendTypes(it) }
             val (text, ok) = availability(types, libName)
             EbookItem(
                 platform = "iRead",
@@ -52,7 +53,8 @@ object IreadSource {
                 author = h["author"].orEmpty(),
                 url = url,
                 availability = text,
-                available = ok
+                available = ok,
+                isbns = page?.let { EbookSources.isbnsAfterLabel(it) }.orEmpty()
             )
         }
     }

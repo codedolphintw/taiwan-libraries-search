@@ -111,7 +111,9 @@ data class EbookHolder(
     val library: String,
     val availability: String,
     val available: Boolean?,
-    val url: String
+    val url: String,
+    /** 這一館回傳的原始書名（卡片上顯示的是多數館的寫法，可能和這裡不同）。 */
+    val title: String = ""
 )
 
 data class LibraryResult(

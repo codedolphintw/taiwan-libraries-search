@@ -268,6 +268,7 @@ class MainActivity : Activity() {
         card.addView(muted(meta))
         val sb = SpannableStringBuilder()
         sb.append("${b.holders.size} 館有")
+        if (b.ebooks.isNotEmpty()) sb.append("，另有 ${b.ebooks.joinToString("、") { it.platform }}")
         val avail = b.availableLibraries
         val start = sb.length
         sb.append("   ● ").append(if (avail > 0) "$avail 館現在可借" else "現在都借不到")
@@ -288,15 +289,21 @@ class MainActivity : Activity() {
                 })
             })
         })
-        if (open) for (h in b.holders) {
-            card.addView(divider())
-            card.addView(holderView(h, "$key/${h.library.id}"))
+        if (open) {
+            for (h in b.holders) {
+                card.addView(divider())
+                card.addView(holderView(h, "$key/${h.library.id}", b.title))
+            }
+            for (e in b.ebooks) {
+                card.addView(divider())
+                card.addView(ebookView(e))
+            }
         }
         return card
     }
 
     /** 書卡展開後的一館：館名、狀態、開館藏頁、冊明細。 */
-    private fun holderView(h: BookHolder, key: String): View {
+    private fun holderView(h: BookHolder, key: String, cardTitle: String): View {
         val rec = h.record
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(4)) }
         box.addView(TextView(this).apply {
@@ -309,6 +316,8 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(0, dp(2), 0, dp(2))
         })
+        // 這一館回傳的書名和卡片上的不同時才列出來（卡片上是多數館的寫法）
+        if (rec.title.isNotBlank() && rec.title != cardTitle) box.addView(muted("該館書名：${rec.title}"))
         if (rec.note.isNotEmpty()) box.addView(muted(rec.note))
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         buttons.addView(smallButton("館藏頁") { openUrl(rec.detailUrl) })
@@ -535,6 +544,7 @@ class MainActivity : Activity() {
             }
             val c = when (h.available) { true -> GREEN; false -> ORANGE; null -> GREY }
             val t = SpannableStringBuilder("・").append(h.library).append("：").append(h.availability)
+            if (h.title.isNotBlank() && h.title != e.title) t.append("\n    該館書名：").append(h.title)
             t.setSpan(ForegroundColorSpan(c), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             line.addView(TextView(this).apply {
                 text = t

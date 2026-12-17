@@ -14,7 +14,11 @@ data class Book(
     val title: String,
     val author: String,
     val year: String,
-    val holders: List<BookHolder>
+    val holders: List<BookHolder>,
+    /** 這本書各館紀錄列出的所有 ISBN-13；電子書平台的項目靠它對上來。 */
+    val isbns: Set<String> = emptySet(),
+    /** 電子書平台（雲端書庫、udn、iRead、Pubu、國資圖）上 ISBN 對得上的同一本電子書。只會掛在電子版書卡上。 */
+    val ebooks: List<EbookItem> = emptyList()
 ) {
     val key get() = "$isbn|${if (electronic) "e" else "p"}"
 
@@ -58,7 +62,7 @@ object BookAggregate {
      * 電子書平台卡片、查詢失敗、查不到、只有連結的館也留在 rest。
      */
     fun group(results: List<LibraryResult>): Grouped {
-        data class Acc(var first: Record, val holders: MutableList<BookHolder> = mutableListOf())
+        data class Acc(var first: Record, val holders: MutableList<BookHolder> = mutableListOf(), val isbns: MutableSet<String> = linkedSetOf())
         val uf = UnionFind()
         for (r in results) for (rec in r.records) {
             val keys = keysOf(rec)
@@ -73,6 +77,7 @@ object BookAggregate {
                 val keys = keysOf(rec)
                 if (keys.isEmpty()) { keep += rec; continue }
                 val g = groups.getOrPut(uf.find(keys[0])) { Acc(rec) }
+                g.isbns += rec.isbns.ifEmpty { listOf(rec.isbn) }.filter { ISBN13.matches(it) }
                 if (g.first.author.isBlank() && rec.author.isNotBlank()) g.first = rec
                 if (g.holders.none { it.library.id == r.library.id }) g.holders += BookHolder(r.library, rec, i)
             }
@@ -89,7 +94,7 @@ object BookAggregate {
             Book(
                 isbn = keysOf(g.first).first().substringBefore("|"), electronic = g.first.isEResource,
                 title = Titles.pickMajority(g.holders.map { it.record.title }), author = g.first.author, year = g.first.year,
-                holders = holders
+                holders = holders, isbns = g.isbns
             )
         }.sortedWith(
             // 相關度（各館自己的排序裡最前面的名次）優先，再看幾館可借、幾館有
@@ -97,6 +102,29 @@ object BookAggregate {
                 .thenByDescending { it.availableLibraries }
                 .thenByDescending { it.holders.size }
         )
-        return Grouped(books, rest)
+        return attachEbooks(books, rest)
+    }
+
+    /**
+     * 電子書平台卡片裡 ISBN 對得上「一本」電子版書卡的項目，改掛到那張書卡底下，平台卡片不再重複列。
+     * 對上兩本以上（分不出是哪一版）、或沒有電子版書卡可掛的，維持留在平台卡片。
+     */
+    private fun attachEbooks(books: List<Book>, rest: List<LibraryResult>): Grouped {
+        val electronic = books.withIndex().filter { it.value.electronic }
+        if (electronic.isEmpty()) return Grouped(books, rest)
+        val attached = HashMap<Int, MutableList<EbookItem>>()
+        val newRest = rest.mapNotNull { r ->
+            if (r.ebooks.isEmpty()) return@mapNotNull r
+            val remain = r.ebooks.filter { e ->
+                val hits = if (e.isbns.isEmpty()) emptyList() else electronic.filter { (_, b) -> b.isbns.any { it in e.isbns } }
+                if (hits.size == 1) { attached.getOrPut(hits[0].index) { mutableListOf() } += e; false } else true
+            }
+            when {
+                remain.size == r.ebooks.size -> r
+                remain.isEmpty() && r.records.isEmpty() && r.error == null && r.ebookErrors.isEmpty() -> null
+                else -> r.copy(ebooks = remain)
+            }
+        }
+        return Grouped(books.mapIndexed { i, b -> attached[i]?.let { b.copy(ebooks = it) } ?: b }, newRest)
     }
 }

@@ -31,6 +31,28 @@ class BookAggregateTest {
         assertEquals(setOf(listOf("tpml", "ntl"), listOf("typl")), set.books.map { bk -> bk.holders.map { it.library.id } }.toSet())
     }
 
+    private fun ebook(title: String, vararg isbns: String) =
+        EbookItem("台灣雲端書庫", title, url = "e-$title", availability = "計次借閱", available = true, isbns = isbns.toList())
+
+    @Test
+    fun ebookItemsJoinTheSingleMatchingElectronicBook() {
+        val g = BookAggregate.group(listOf(
+            res("tpml", multi("原子習慣", a, e = true), multi("怡慧老師的原子習慣實踐之旅", b, e = true), multi("儀式效應", d, e = true)),
+            // 平台卡片：a 對上一本電子書；沒有 ISBN 的、對不上任何電子書的留在平台卡片；同時對上 b 和 d（兩本）的不掛
+            LibraryResult(lib("ncl"), ebooks = listOf(ebook("甲", a), ebook("乙"), ebook("丙", c), ebook("丁", b, d)))
+        ))
+        val withEbook = g.books.single { it.ebooks.isNotEmpty() }
+        assertEquals(a, withEbook.isbn)
+        assertEquals(listOf("甲"), withEbook.ebooks.map { it.title })
+        assertEquals(listOf("乙", "丙", "丁"), g.rest.single { it.library.id == "ncl" }.ebooks.map { it.title })
+        // 平台卡片的項目全掛走了、沒有其他內容：卡片不留空殼
+        val all = BookAggregate.group(listOf(res("tpml", multi("原子習慣", a, e = true)), LibraryResult(lib("ncl"), ebooks = listOf(ebook("甲", a)))))
+        assertEquals(emptyList<String>(), all.rest.map { it.library.id })
+        // 只有紙本書卡：電子書項目不掛到紙本上
+        val paperOnly = BookAggregate.group(listOf(res("tpml", multi("原子習慣", a)), LibraryResult(lib("ncl"), ebooks = listOf(ebook("甲", a)))))
+        assertEquals(listOf("ncl"), paperOnly.rest.map { it.library.id })
+    }
+
     @Test
     fun titleIsWhatMostLibrariesUse() {
         // 排最前面的館用了少數人的寫法（冊次、尾巴的 " /"）：書卡標題取多數館的寫法

@@ -20,7 +20,10 @@ object PubuSource {
         val http = HttpSession()
         val id = bind(http, code)
         val html = http.get("$BASE/library/search?query=${Library.enc(q.text)}&rows=12", timeoutMs = 25000)
-        return parse(html, code, libName, id, max)
+        // 搜尋結果沒有 ISBN，逐本讀書頁；讀不到只是少一個 ISBN
+        return parse(html, code, libName, id, max).parallelMap { e ->
+            e.copy(isbns = try { EbookSources.isbnsAfterLabel(http.get(e.url, timeoutMs = 20000)) } catch (ex: Exception) { emptyList() })
+        }
     }
 
     private fun bind(http: HttpSession, code: String): String {
