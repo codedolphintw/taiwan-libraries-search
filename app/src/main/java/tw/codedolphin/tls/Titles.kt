@@ -14,6 +14,9 @@ object Titles {
     fun display(raw: String): String =
         raw.replace(MARK, " ").replace(RESPONSIBILITY, "").replace(SPACES, " ").trim().trimEnd(':', '/', ',', ' ')
 
+    /** 主書名的比對用寫法：「 = 」後面的並列書名（英文）不算，有的館有寫、有的館沒寫。 */
+    fun mainKey(raw: String): String = key(display(raw).substringBefore(" = "))
+
     /** 各館對同一本書的寫法不同：取最多館用的那種（比對用的寫法相同算同一種），一樣多取先出現的；回顯示用的寫法。 */
     fun pickMajority(titles: List<String>): String {
         val byKey = LinkedHashMap<String, MutableList<String>>()

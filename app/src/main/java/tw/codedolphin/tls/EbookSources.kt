@@ -194,33 +194,23 @@ object EbookSources {
     /** 比對用的書名，規則和書卡共用（[Titles.key]）：標點空白全半形大小寫臺台不分，文字和數字一個都不能少。 */
     fun titleKey(t: String): String = Titles.key(t)
 
-    /** 一筆列了超過這個數量 ISBN 的是套書或合集，只用第一個，免得把各冊連成同一本。 */
-    private const val MAX_LINKING_ISBNS = 3
-
     /**
      * 把各館在同一平台查到的書合併成一本一筆，底下列出哪幾館有、各館能不能借。
-     * 先看 ISBN：任何一個對得上就是同一本。沒有 ISBN 的才看書名，而且只在書名剛好對上一本有 ISBN 的書
+     * 先看 ISBN（規則見 [IsbnLinks]）。沒有 ISBN（或是套書）的才看書名，而且只在書名剛好對上一本有 ISBN 的書
      * （不是兩本以上）時併進去，不然就自己用書名併。
      * 排序：各館結果裡最前面的名次（相關度）優先，同名次再看有幾館可借。
      */
     fun aggregate(platform: String, perLib: List<Pair<String, List<EbookItem>>>, max: Int = 8): List<EbookItem> {
         class G(val first: EbookItem, var best: Int, val holders: MutableList<EbookHolder>, val items: MutableList<EbookItem>)
-        val parent = HashMap<String, String>()
-        fun find(x: String): String {
-            var r = parent.getOrPut(x) { x }
-            while (r != parent.getValue(r)) r = parent.getValue(r)
-            var c = x
-            while (c != r) { val n = parent.getValue(c); parent[c] = r; c = n }
-            return r
-        }
-        fun linking(e: EbookItem) = if (e.isbns.size <= MAX_LINKING_ISBNS) e.isbns else e.isbns.take(1)
         val all = perLib.flatMap { (_, items) -> items }
-        for (e in all) { val ids = linking(e); ids.forEach { find(it) }; ids.drop(1).forEach { parent[find(it)] = find(ids[0]) } }
+        val links = IsbnLinks(all, { it.isbns }, { "e" }, { it.title })
+        val index = java.util.IdentityHashMap<EbookItem, Int>().also { m -> all.forEachIndexed { i, e -> m[e] = i } }
+        fun root(e: EbookItem): String? = links.root(index.getValue(e))
         // 書名 -> 有 ISBN 的書（以 ISBN 群的代表表示）
         val isbnGroupsByTitle = HashMap<String, MutableSet<String>>()
-        for (e in all) if (e.isbns.isNotEmpty()) isbnGroupsByTitle.getOrPut(titleKey(e.title)) { mutableSetOf() } += find(e.isbns[0])
+        for (e in all) root(e)?.let { isbnGroupsByTitle.getOrPut(titleKey(e.title)) { mutableSetOf() } += it }
         fun groupKey(e: EbookItem): String {
-            if (e.isbns.isNotEmpty()) return "i:" + find(e.isbns[0])
+            root(e)?.let { return "i:$it" }
             val t = titleKey(e.title)
             val hit = isbnGroupsByTitle[t]
             return if (hit != null && hit.size == 1) "i:" + hit.first() else "t:" + t.ifEmpty { e.url }
@@ -247,7 +237,7 @@ object EbookSources {
                     availability = if (ok > 0) "${hs.size} 館有，$ok 館現在可借" else "${hs.size} 館有，目前都借出",
                     available = if (ok > 0) true else if (hs.any { it.available == false }) false else null,
                     appPackages = g.first.appPackages,
-                    isbns = g.items.flatMap { it.isbns }.distinct(),
+                    isbns = g.items.flatMap { links.isbns(index.getValue(it)) }.distinct(),
                     holders = hs
                 )
             }

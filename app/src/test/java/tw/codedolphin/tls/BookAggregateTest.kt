@@ -25,10 +25,29 @@ class BookAggregateTest {
         // 電子書紀錄列了紙本和電子 ISBN：只和同為電子的連，不連到紙本
         val e = BookAggregate.group(listOf(res("tpml", multi("乙", c, a, e = true)), res("typl", multi("乙", c, e = true)), res("ntl", multi("乙", a))))
         assertEquals(listOf(2, 1), e.books.sortedByDescending { it.holders.size }.map { it.holders.size })
-        // 套書列了 4 個以上 ISBN：只認第一個，不把各冊連成一本
+        // 套書（列了 3 個以上 ISBN，有的館只寫「哈利波特」就把多集塞進一筆）：不連任何一本，也不放進任何一集的書卡，留在該館原本的卡片
         val set = BookAggregate.group(listOf(res("tpml", multi("套書", a, b, c, d)), res("typl", multi("第二冊", b)), res("ntl", multi("第一冊", a))))
         assertEquals(2, set.books.size)
-        assertEquals(setOf(listOf("tpml", "ntl"), listOf("typl")), set.books.map { bk -> bk.holders.map { it.library.id } }.toSet())
+        assertEquals(listOf(listOf("typl"), listOf("ntl")), set.books.map { bk -> bk.holders.map { it.library.id } })
+        assertEquals(listOf("套書"), set.rest.single { it.library.id == "tpml" }.records.map { it.title })
+    }
+
+    @Test
+    fun secondIsbnLinksOnlyWhenMainTitleIsTheSame() {
+        // 「哈利波特」那筆列了第 1、2 集兩個 ISBN：第二個 ISBN 對上另一筆時，書名不同就不能連（不然兩集變成一本）
+        val vol1 = a; val vol2 = b
+        val g = BookAggregate.group(listOf(
+            res("tpml", multi("哈利波特 : 神秘的魔法石", vol1), multi("哈利波特 : 消失的密室", vol2)),
+            res("typl", multi("哈利波特", vol1, vol2))
+        ))
+        assertEquals(2, g.books.size)
+        assertEquals(listOf(2, 1), g.books.map { it.holders.size })   // 「哈利波特」那筆只算進第 1 集（主要 ISBN）
+        // 書名一樣（只差標點、英文並列書名）才連：平裝和精裝、紙本和電子
+        val same = BookAggregate.group(listOf(
+            res("tpml", multi("原子習慣 : 細微改變 = Atomic habits", a, b)),
+            res("typl", multi("原子習慣：細微改變", b))
+        ))
+        assertEquals(1, same.books.size)
     }
 
     private fun ebook(title: String, vararg isbns: String) =

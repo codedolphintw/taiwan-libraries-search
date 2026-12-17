@@ -32,7 +32,7 @@ class EbookAggregateTest {
             "台灣雲端書庫", listOf(
                 // 書名寫法不同但 ISBN 對得上；一筆列了兩個 ISBN，把另一本（共用 b）也連起來
                 "甲館" to listOf(cloud("原子習慣", "a1", a, b)),
-                "乙館" to listOf(cloud("原子習慣：細微改變帶來巨大成就的實證法則", "b1", a), cloud("怡慧老師的原子習慣實踐之旅", "b2", c, b)),
+                "乙館" to listOf(cloud("原子習慣：細微改變帶來巨大成就的實證法則", "b1", a), cloud("原子習慣", "b2", c, b)),
                 // 沒有 ISBN：書名剛好只對上一本有 ISBN 的書，併進去
                 "丙館" to listOf(cloud("原子習慣", "c1"))
             )

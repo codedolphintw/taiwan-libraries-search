@@ -31,53 +31,33 @@ fun Record.isAvailable(): Boolean = summary.onShelf > 0 || (copies.isEmpty() && 
 object BookAggregate {
     private val ISBN13 = Regex("""\d{13}""")
 
-    /** 列出超過這個數量 ISBN 的紀錄是套書或合集，只用第一個，免得把一整套的各冊都連成同一本。 */
-    private const val MAX_LINKING_ISBNS = 3
-
     data class Grouped(val books: List<Book>, val rest: List<LibraryResult>)
 
-    private class UnionFind {
-        private val parent = HashMap<String, String>()
-        fun find(x: String): String {
-            var r = parent.getOrPut(x) { x }
-            while (r != parent.getValue(r)) r = parent.getValue(r)
-            var c = x
-            while (c != r) { val n = parent.getValue(c); parent[c] = r; c = n }
-            return r
-        }
-        fun union(a: String, b: String) { val ra = find(a); val rb = find(b); if (ra != rb) parent[rb] = ra }
-    }
-
-    /** 這筆紀錄用來連結的書鍵（ISBN|p 或 ISBN|e）；沒有可用 ISBN 回空。第一個是主要 ISBN。 */
-    private fun keysOf(rec: Record): List<String> {
-        val kind = if (rec.isEResource) "e" else "p"
-        val ids = rec.isbns.filter { ISBN13.matches(it) }.ifEmpty { listOfNotNull(rec.isbn.takeIf { ISBN13.matches(it) }) }
-        val primary = rec.isbn.takeIf { ISBN13.matches(it) } ?: ids.firstOrNull() ?: return emptyList()
-        val linking = if (ids.size <= MAX_LINKING_ISBNS) ids else listOf(primary)
-        return (listOf(primary) + linking).distinct().map { "$it|$kind" }
+    /** 這筆紀錄的 ISBN-13：主要的（[Record.isbn]）排第一，其他照原順序。 */
+    private fun orderedIsbns(rec: Record): List<String> {
+        val primary = rec.isbn.takeIf { ISBN13.matches(it) }
+        return (listOfNotNull(primary) + rec.isbns.filter { ISBN13.matches(it) }).distinct()
     }
 
     /**
-     * 有 ISBN 的紀錄併成書；沒有 ISBN 的紀錄維持原本「一館一張卡」的樣子留在 rest。
+     * 有 ISBN 的紀錄併成書；沒有 ISBN、或列了三個以上 ISBN 的套書紀錄，維持原本「一館一張卡」的樣子留在 rest。
      * 電子書平台卡片、查詢失敗、查不到、只有連結的館也留在 rest。
      */
     fun group(results: List<LibraryResult>): Grouped {
         data class Acc(var first: Record, val holders: MutableList<BookHolder> = mutableListOf(), val isbns: MutableSet<String> = linkedSetOf())
-        val uf = UnionFind()
-        for (r in results) for (rec in r.records) {
-            val keys = keysOf(rec)
-            keys.forEach { uf.find(it) }
-            for (k in keys.drop(1)) uf.union(keys[0], k)
-        }
+        val flat = results.flatMap { it.records }
+        val links = IsbnLinks(flat, ::orderedIsbns, { if (it.isEResource) "e" else "p" }, { it.title })
+        var n = 0
         val groups = LinkedHashMap<String, Acc>()
         val rest = mutableListOf<LibraryResult>()
         for (r in results) {
             val keep = mutableListOf<Record>()
             for ((i, rec) in r.records.withIndex()) {
-                val keys = keysOf(rec)
-                if (keys.isEmpty()) { keep += rec; continue }
-                val g = groups.getOrPut(uf.find(keys[0])) { Acc(rec) }
-                g.isbns += rec.isbns.ifEmpty { listOf(rec.isbn) }.filter { ISBN13.matches(it) }
+                val idx = n++
+                val root = links.root(idx)
+                if (root == null) { keep += rec; continue }
+                val g = groups.getOrPut(root) { Acc(rec) }
+                g.isbns += links.isbns(idx)
                 if (g.first.author.isBlank() && rec.author.isNotBlank()) g.first = rec
                 if (g.holders.none { it.library.id == r.library.id }) g.holders += BookHolder(r.library, rec, i)
             }
@@ -92,7 +72,7 @@ object BookAggregate {
                     .thenBy { h -> Libraries.ALL.indexOfFirst { it.id == h.library.id } }
             )
             Book(
-                isbn = keysOf(g.first).first().substringBefore("|"), electronic = g.first.isEResource,
+                isbn = orderedIsbns(g.first).first(), electronic = g.first.isEResource,
                 title = Titles.pickMajority(g.holders.map { it.record.title }), author = g.first.author, year = g.first.year,
                 holders = holders, isbns = g.isbns
             )
