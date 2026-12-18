@@ -12,13 +12,17 @@ import org.json.JSONObject
  */
 class PrimoSource(private val lib: Library, private val cfg: Config) {
     /** nde：新版 NDE 介面（館藏頁在 /nde/），否則是舊版 /discovery/。 */
-    data class Config(val inst: String, val vid: String, val inLibraryOnly: Boolean, val nde: Boolean = true)
+    /**
+     * phrase：查詢詞要加雙引號（字詞相鄰）。淡江的 contains 會把查詢詞拆開、字詞不相鄰地比對：
+     * 查「除魔派對」回 15 筆不相關的論文，加引號回 0 筆；查「哈利波特」277 筆，加引號 55 筆。其他校加引號只少幾筆，不需要。
+     */
+    data class Config(val inst: String, val vid: String, val inLibraryOnly: Boolean, val nde: Boolean = true, val phrase: Boolean = false)
 
     private val http = HttpSession()
     private val base = lib.base.trimEnd('/')
 
     fun search(q: Query, maxRecords: Int): Pair<Int?, List<Record>> {
-        val url = "$base/primaws/rest/pub/pnxs?q=${field(q.mode)},contains,${Library.enc(q.text)}" +
+        val url = "$base/primaws/rest/pub/pnxs?q=${field(q.mode)},contains,${Library.enc(if (cfg.phrase && q.mode != SearchMode.ISBN) "\"${q.text.trim()}\"" else q.text)}" +
             "&limit=20&offset=0&scope=MyInstitution&tab=LibraryCatalog&inst=${cfg.inst}" +
             "&vid=${Library.enc(cfg.vid)}&lang=zh-tw&pcAvailability=true&skipDelivery=N&sort=rank&rtaLinks=true"
         val j = JSONObject(http.get(url, mapOf("Accept" to "application/json"), timeoutMs = 30000))
@@ -58,7 +62,7 @@ class PrimoSource(private val lib: Library, private val cfg: Config) {
             "nycu" to Config("886UST_NYCU", "886UST_NYCU:886UST_NYCU", inLibraryOnly = false, nde = false),
             "scu" to Config("886UCO_SCU", "886UCO_SCU:886SCU_INST", inLibraryOnly = false, nde = false),
             "mcu" to Config("886UCO_MCU", "886UCO_MCU:886MCU_INST", inLibraryOnly = false, nde = false),
-            "tku" to Config("886UCO_TKU", "886UCO_TKU:886TKU_INST", inLibraryOnly = false, nde = false),
+            "tku" to Config("886UCO_TKU", "886UCO_TKU:886TKU_INST", inLibraryOnly = false, nde = false, phrase = true),
             "cycu" to Config("886CYCU_INST", "886CYCU_INST:886CYCU_INST", inLibraryOnly = false, nde = false),
             "nchu" to Config("886NCHU_INST", "886NCHU_INST:886NCHU_INST", inLibraryOnly = false, nde = false),
             "fcu" to Config("886FCU_INST", "886FCU_INST:886FCU_INST", inLibraryOnly = false, nde = false),
