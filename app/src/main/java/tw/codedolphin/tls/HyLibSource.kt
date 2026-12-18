@@ -75,7 +75,7 @@ class HyLibSource(private val lib: Library) {
         val rows = rank(all, q).take(maxRecords)
         // 每筆的逐冊館藏各自等網路，同時讀（高雄一筆就要幾秒，三筆接力會變很久）
         val records = rows.parallelMap { r ->
-            val sid = r["sid"] ?: r["id"] ?: return@parallelMap null
+            val sid = r["sid"] ?: r["id"] ?: return@parallelMap emptyList<Record>()
             val detail = "${lib.base}/bookDetail/$sid"
             val isE = r["feaName"].orEmpty().contains("eresource", true)
             var copies = if (isE) emptyList() else try {
@@ -87,11 +87,12 @@ class HyLibSource(private val lib: Library) {
             val online = copies?.filter { it.status.contains("線上") }.orEmpty()
             val eByCopies = online.isNotEmpty() && online.size == copies?.size
             if (online.isNotEmpty()) copies = copies?.minus(online.toSet())
-            Record(
+            val isbnField = r["isbn"].orEmpty().ifBlank { bookInfoIsbn(sid) }
+            val base = Record(
                 title = cleanTitle(r["title"] ?: "（無題名）"),
                 author = r["author"].orEmpty(),
                 year = r["pubyear"] ?: r["pubYear"] ?: Regex("(1[89]|20)\\d{2}").find(r["imprint"].orEmpty())?.value.orEmpty(),
-                isbn = r["isbn"].orEmpty().ifBlank { bookInfoIsbn(sid) },
+                isbn = isbnField,
                 detailUrl = detail,
                 copies = copies ?: emptyList(),
                 listCounts = if (isE) null else rowCounts(r)
@@ -105,8 +106,10 @@ class HyLibSource(private val lib: Library) {
                     else -> ""
                 }
             )
+            val perVolume = if (!isE && copies != null && Isbn.all(isbnField).size >= 2) splitByVolume(sid, detail, copies!!, base) else null
+            perVolume ?: listOf(base)
         }
-        return total to records.filterNotNull()
+        return total to records.flatten()
     }
 
     /**
@@ -120,6 +123,20 @@ class HyLibSource(private val lib: Library) {
         m["s_isbn"].orEmpty().ifBlank { m["isbn"].orEmpty() }
     } catch (e: Exception) {
         ""
+    }
+
+    /**
+     * 整套多集收在一筆的書目（每集各有 ISBN）：讀 MARC 的 020 冊次，再用每冊館藏索書號上的冊次把實體冊分到各集，
+     * 回傳一集一筆。MARC 讀不出冊次、或有任何一冊對不到集數，就回 null，維持整套一筆（寧可不拆也不猜錯）。
+     */
+    private fun splitByVolume(sid: String, detail: String, copies: List<Copy>, base: Record): List<Record>? {
+        val vols = try {
+            val data = gql("getBookDetail", MARC_QUERY, JSONObject().put("id", sid.toLong()), detail)
+            VolumeIsbns.fromMarc(data.optJSONObject("getBookDetail")?.optString("marc").orEmpty())
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        return VolumeIsbns.split(base, vols, copies)
     }
 
     private fun holdings(sid: String, referer: String): List<Copy> {
@@ -166,7 +183,11 @@ class HyLibSource(private val lib: Library) {
         val holdNum = r.entries.firstOrNull {
             (it.key.contains("reserv", true) || it.key.contains("readCount", true)) && it.value.trim().matches(Regex("\\d+"))
         }?.value?.trim()
-        val c = Classifier.copy(branch, r["callNumber"] ?: r["callNo"] ?: "", usage, status, extra, dueHint)
+        // 冊次有時只在 volumeNumber 欄（索書號沒有），併進索書號，拆套書時才對得上
+        val vol = r["volumeNumber"].orEmpty().trim()
+        val rawCall = r["callNumber"] ?: r["callNo"] ?: ""
+        val callNo = if (vol.isNotEmpty() && !rawCall.contains(vol, true)) "$rawCall $vol".trim() else rawCall
+        val c = Classifier.copy(branch, callNo, usage, status, extra, dueHint)
         return if (c.holds == null && holdNum != null) c.copy(holds = holdNum.toInt()) else c
     }
 
@@ -176,6 +197,8 @@ class HyLibSource(private val lib: Library) {
         private const val SEARCH_QUERY =
             "query search(\$searchForm: SearchForm) { search(Input: \$searchForm) { " +
                 "list { values { ref { key value } } } info { total } } }"
+        private const val MARC_QUERY =
+            "query getBookDetail(\$id: Int) { getBookDetail(id: \$id) { marc } }"
         private const val BOOKINFO_QUERY =
             "query getBookInfo(\$marcId: Int, \$field: [String]) { getBookInfo(marcId: \$marcId, field: \$field) { key value } }"
         private const val HOLD_QUERY =

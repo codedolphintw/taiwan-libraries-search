@@ -34,7 +34,7 @@ class CfmSource(private val lib: Library) {
             } catch (e: Exception) {
                 null
             }
-            Record(
+            val base = Record(
                 title = h["title"].orEmpty().ifBlank { "（無題名）" },
                 author = h["author"].orEmpty(),
                 year = h["year"].orEmpty(),
@@ -51,8 +51,20 @@ class CfmSource(private val lib: Library) {
                     else -> ""
                 }
             )
+            // 整套多集收在一筆（基隆的《除魔派對》7 個 ISBN）：書目頁有 MARC，010 欄標了每集的冊次，拆成一集一筆
+            (if (copies != null && copies.isNotEmpty() && Isbn.all(base.isbn).size >= 2) splitByVolume(mid, base, copies) else null)
+                ?: listOf(base)
         }
-        return total to records
+        return total to records.flatten()
+    }
+
+    private fun splitByVolume(mid: String, base: Record, copies: List<Copy>): List<Record>? {
+        val vols = try {
+            VolumeIsbns.fromMarc(http.get(detailUrl(mid), timeoutMs = 25000).replace(Regex("<br\\s*/?>"), "\n"))
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        return VolumeIsbns.split(base, vols, copies)
     }
 
     /** advanced：指定欄位的查詢用 m=as（m=ss 的單一查詢只認關鍵字，t/a/i 會回「無符合館藏資料」）。 */
