@@ -74,7 +74,7 @@ object BookAggregate {
             )
             Book(
                 isbn = orderedIsbns(g.first).first(), electronic = g.first.isEResource,
-                title = Titles.pickMajority(g.holders.map { it.record.title }), author = g.first.author, year = g.first.year,
+                title = Titles.withVolume(Titles.pickMajority(g.holders.map { it.record.title }), g.holders.map { it.record.title }), author = g.first.author, year = g.first.year,
                 holders = holders, isbns = g.isbns
             )
         }.sortedWith(

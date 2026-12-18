@@ -26,6 +26,18 @@ object Titles {
     }
 
     /**
+     * 多數館的書名沒寫冊次、只有少數館寫了（第1冊）時，卡片標題補上多數寫了的那個冊次，同一套書的各集卡片才分得出來。
+     * 標題本身已經有冊次、或已經有那個數字（「噩盡島 3」）就不動。
+     */
+    fun withVolume(picked: String, holderTitles: List<String>): String {
+        if (VolumeIsbns.volumeOf(picked) != null) return picked
+        val vol = holderTitles.mapNotNull { VolumeIsbns.volumeOf(display(it)) }
+            .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return picked
+        if (vol.all { it.isDigit() } && Regex("""(?<!\d)$vol(?!\d)""").containsMatchIn(picked)) return picked
+        return if (vol.all { it.isDigit() }) "$picked 第${vol}冊" else "$picked $vol"
+    }
+
+    /**
      * 比對用：全半形統一、英文轉小寫、臺／台統一，標點和空白全去掉，文字和數字一個都不少。
      * 所以「原子習慣」和「原子習慣 Workbook」不同，「哈利波特1」和「哈利波特2」不同，
      * 但「原子習慣 : 細微改變」和「原子習慣細微改變」（臺南那筆沒有冒號）相同。

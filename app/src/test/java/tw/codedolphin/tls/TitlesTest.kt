@@ -33,4 +33,13 @@ class TitlesTest {
         assertNotEquals(Titles.key("哈利波特1"), Titles.key("哈利波特2"))
         assertNotEquals(Titles.key("原子習慣"), Titles.key("原子習慣 = Atomic habits"))
     }
+    @Test
+    fun cardTitleGetsTheVolumeMostLibrariesWrote() {
+        val plain = listOf("噩盡島", "噩盡島", "噩盡島 第1冊", "噩盡島 = Island 第1冊")
+        assertEquals("噩盡島 第1冊", Titles.withVolume("噩盡島", plain))
+        assertEquals("噩盡島 番外", Titles.withVolume("噩盡島", listOf("噩盡島", "噩盡島(番外)")))
+        assertEquals("噩盡島 第3冊", Titles.withVolume("噩盡島 第3冊", plain))   // 已經有冊次
+        assertEquals("噩盡島 3", Titles.withVolume("噩盡島 3", listOf("噩盡島 第3冊")))   // 已經有這個數字
+        assertEquals("原子習慣", Titles.withVolume("原子習慣", listOf("原子習慣", "原子習慣")))   // 沒人寫冊次
+    }
 }

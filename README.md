@@ -64,7 +64,8 @@
 
 ✅ 該館與此平台合作　❌ 沒有合作　⚠️ 查詢需登入帳號，本 App 不查詢
 
-「狀態」是 2026-12-18 實測的伺服器狀況：✅ 正常　⚠️ 不穩定（時好時壞）　❌ 目前故障。這只是當下快照，不代表之後。*花蓮好山好水好網路*
+「狀態」是 2026-12-18 實測的伺服器狀況：✅ 正常　⚠️ 不穩定（時好時壞）　❌ 目前故障。這只是當下快照，不代表之後。\
+*花蓮好山好水好網路*
 
 ## 使用
 
@@ -130,3 +131,9 @@ LIVE=1 [LIVE_LIB=館代碼] [LIVE_Q=關鍵字] LC_ALL=C.UTF-8 ./gradlew :app:tes
 ## 授權
 
 [MIT License](LICENSE)
+
+
+## Status
+
+![hccc](https://img.shields.io/uptimerobot/status/m805079073-4510ed26de24acde19752112)
+![hccc](https://img.shields.io/website?url=https%3A%2F%2Fcenter.hccc.gov.tw%2F)

@@ -50,6 +50,19 @@ class BookAggregateTest {
         assertEquals(1, same.books.size)
     }
 
+    @Test
+    fun twoIsbnRecordWithDifferentVolumeLabelsIsASet() {
+        // 清華那筆「噩盡島」同時列第 1、2 冊的 ISBN：別的館把這兩個 ISBN 標成第1冊、第2冊，所以是套書，不能把兩冊連成一本
+        val g = BookAggregate.group(listOf(
+            res("tpml", multi("噩盡島 第1冊", a), multi("噩盡島 第2冊", b)),
+            res("typl", multi("噩盡島 第2冊", b)),
+            res("ntl", multi("噩盡島", a, b))
+        ))
+        assertEquals(2, g.books.size)
+        assertEquals(listOf(1, 2), g.books.map { it.holders.size }.sorted())
+        assertEquals(listOf("ntl"), g.rest.map { it.library.id })
+    }
+
     private fun ebook(title: String, vararg isbns: String) =
         EbookItem("台灣雲端書庫", title, url = "e-$title", availability = "計次借閱", available = true, isbns = isbns.toList())
 
