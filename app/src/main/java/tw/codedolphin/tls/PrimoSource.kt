@@ -22,9 +22,7 @@ class PrimoSource(private val lib: Library, private val cfg: Config) {
     private val base = lib.base.trimEnd('/')
 
     fun search(q: Query, maxRecords: Int): Pair<Int?, List<Record>> {
-        val url = "$base/primaws/rest/pub/pnxs?q=${field(q.mode)},contains,${Library.enc(if (cfg.phrase && q.mode != SearchMode.ISBN) "\"${q.text.trim()}\"" else q.text)}" +
-            "&limit=20&offset=0&scope=MyInstitution&tab=LibraryCatalog&inst=${cfg.inst}" +
-            "&vid=${Library.enc(cfg.vid)}&lang=zh-tw&pcAvailability=true&skipDelivery=N&sort=rank&rtaLinks=true"
+        val url = apiUrl(base, cfg, field(q.mode), if (cfg.phrase && q.mode != SearchMode.ISBN) "\"${q.text.trim()}\"" else q.text, 20)
         val j = JSONObject(http.get(url, mapOf("Accept" to "application/json"), timeoutMs = 30000))
         val total = j.optJSONObject("info")?.optInt("total", -1)?.takeIf { it >= 0 }
         val docs = parseDocs(j.optJSONArray("docs") ?: JSONArray(), cfg.inLibraryOnly)
@@ -53,6 +51,12 @@ class PrimoSource(private val lib: Library, private val cfg: Config) {
     }
 
     companion object {
+        /** 查詢用的 API 網址（搜尋和「狀態」頁共用，狀態頁才會測到和查詢一樣的路徑）。 */
+        fun apiUrl(base: String, cfg: Config, field: String, text: String, limit: Int) =
+            "$base/primaws/rest/pub/pnxs?q=$field,contains,${Library.enc(text)}" +
+                "&limit=$limit&offset=0&scope=MyInstitution&tab=LibraryCatalog&inst=${cfg.inst}" +
+                "&vid=${Library.enc(cfg.vid)}&lang=zh-tw&pcAvailability=true&skipDelivery=N&sort=rank&rtaLinks=true"
+
         val CONFIGS = mapOf(
             "ncl" to Config("886NCL_INST", "886NCL_INST:LIB", inLibraryOnly = true),
             "ntu" to Config("886NTU_INST", "886NTU_INST:886NTU_INST_NDE", inLibraryOnly = false),

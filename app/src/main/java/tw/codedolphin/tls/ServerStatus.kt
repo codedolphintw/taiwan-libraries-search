@@ -22,6 +22,14 @@ object ServerStatus {
         }
     }
 
+    /** Primo 館用和查詢一樣的 API 網址（查 1 筆）；其他館讀首頁。首頁在 Primo 會一路轉址，測不到查詢實際走的路徑。 */
+    fun probeUrl(lib: Library): String {
+        val cfg = PrimoSource.CONFIGS[lib.id]
+        return if (lib.platform == Platform.PRIMO && cfg != null)
+            PrimoSource.apiUrl(lib.base.trimEnd('/'), cfg, "any", "a", 1)
+        else lib.base
+    }
+
     /** 找不到網站時把系統回的原話附上（「No address associated」是網域查無、「Unable to resolve」常是 DNS 逾時），方便分辨原因。 */
     private fun detail(e: Exception, url: String): String {
         if (e !is java.net.UnknownHostException) return ""
@@ -36,14 +44,14 @@ object ServerStatus {
         val t0 = System.currentTimeMillis()
         fun ms() = System.currentTimeMillis() - t0
         return try {
-            HttpSession().get(lib.base, mapOf("Accept" to "text/html"), timeoutMs = TIMEOUT_MS)
+            HttpSession().get(probeUrl(lib), timeoutMs = TIMEOUT_MS)
             classify(200, ms(), null)
         } catch (e: HttpException) {
             classify(e.code, ms(), null)
         } catch (e: Exception) {
             // 連江：首頁 https 轉址到 http，Android 不給連明文。伺服器有回應，查詢頁本身是 https，不受影響
             if (e.message.orEmpty().contains("Cleartext HTTP traffic")) Result(Level.OK, ms(), "有回應（首頁轉到 http，被 Android 擋下，查詢不受影響）")
-            else classify(null, ms(), friendlyError(e) + detail(e, lib.base))
+            else classify(null, ms(), friendlyError(e) + detail(e, probeUrl(lib)))
         }
     }
 }
