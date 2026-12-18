@@ -89,6 +89,7 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             setTypeface(typeface, Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        top.addView(smallButton("狀態") { showStatus() })
         top.addView(smallButton("紀錄") { showTimeline() })
         top.addView(smallButton("選擇圖書館") { showLibraryPicker() })
         content.addView(top)
@@ -586,6 +587,23 @@ class MainActivity : Activity() {
             .setPositiveButton("關閉", null)
             .setNeutralButton("重新整理") { _, _ -> showTimeline() }
             .show()
+    }
+
+    /** 右上角「狀態」：各館網站現在連不連得上、要等多久。 */
+    private fun showStatus() {
+        val panel = StatusPanel(this) { runOnUiThread(it) }
+        AlertDialog.Builder(this)
+            .setTitle("圖書館網站狀態")
+            .setView(panel.view)
+            .setPositiveButton("關閉", null)
+            .setNeutralButton("重新檢查", null)
+            .setOnDismissListener { panel.stop() }
+            .create().also { d ->
+                d.show()
+                // 按「重新檢查」不關視窗
+                d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { panel.start() }
+            }
+        panel.start()
     }
 
     private fun showLibraryPicker() {

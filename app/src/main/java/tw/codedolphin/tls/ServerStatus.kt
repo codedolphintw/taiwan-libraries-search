@@ -1,0 +1,38 @@
+package tw.codedolphin.tls
+
+/** 各館網站現在連不連得上、要等多久。給「狀態」頁用，也看得出是館方伺服器的問題還是 App 的問題。 */
+object ServerStatus {
+    enum class Level { OK, SLOW, WARN, DOWN }
+
+    data class Result(val level: Level, val ms: Long, val text: String)
+
+    /** 超過這麼久才讀完首頁就算「很慢」。 */
+    const val SLOW_MS = 8000L
+    const val TIMEOUT_MS = 20000
+
+    /** [code] 是伺服器回的 HTTP 狀態（連不上就是 null），[error] 是連不上時給人看的原因。 */
+    fun classify(code: Int?, ms: Long, error: String?): Result {
+        val sec = String.format(java.util.Locale.US, "%.1f 秒", ms / 1000.0)
+        return when {
+            code == null -> Result(Level.DOWN, ms, error ?: "連不上")
+            code in 500..599 -> Result(Level.DOWN, ms, "伺服器故障（HTTP $code），$sec")
+            code in 400..499 -> Result(Level.WARN, ms, "有回應但首頁被拒絕（HTTP $code）")
+            ms >= SLOW_MS -> Result(Level.SLOW, ms, "很慢，$sec")
+            else -> Result(Level.OK, ms, sec)
+        }
+    }
+
+    /** 用 App 查詢時同一套連線方式（含 DNS 備援）讀一次該館首頁。 */
+    fun check(lib: Library): Result {
+        val t0 = System.currentTimeMillis()
+        fun ms() = System.currentTimeMillis() - t0
+        return try {
+            HttpSession().get(lib.base, mapOf("Accept" to "text/html"), timeoutMs = TIMEOUT_MS)
+            classify(200, ms(), null)
+        } catch (e: HttpException) {
+            classify(e.code, ms(), null)
+        } catch (e: Exception) {
+            classify(null, ms(), friendlyError(e))
+        }
+    }
+}
