@@ -23,8 +23,13 @@ object ServerStatus {
     }
 
     /** 找不到網站時把系統回的原話附上（「No address associated」是網域查無、「Unable to resolve」常是 DNS 逾時），方便分辨原因。 */
-    private fun detail(e: Exception): String =
-        if (e is java.net.UnknownHostException) "［${e.message.orEmpty().take(70)}］" else ""
+    private fun detail(e: Exception, url: String): String {
+        if (e !is java.net.UnknownHostException) return ""
+        // 查詢時系統 DNS 失敗後會改問 DoH；這裡再問一次，看 DoH 有沒有答案
+        val host = java.net.URI(url).host.orEmpty()
+        val doh = try { DohResolver.lookup(host)?.let { "DoH 查到 $it" } ?: "DoH 沒答案" } catch (x: Exception) { "DoH 出錯 ${x.javaClass.simpleName}" }
+        return "［${e.message.orEmpty().take(50)}；$doh］"
+    }
 
     /** 用 App 查詢時同一套連線方式（含 DNS 備援）讀一次該館首頁。 */
     fun check(lib: Library): Result {
@@ -38,7 +43,7 @@ object ServerStatus {
         } catch (e: Exception) {
             // 連江：首頁 https 轉址到 http，Android 不給連明文。伺服器有回應，查詢頁本身是 https，不受影響
             if (e.message.orEmpty().contains("Cleartext HTTP traffic")) Result(Level.OK, ms(), "有回應（首頁轉到 http，被 Android 擋下，查詢不受影響）")
-            else classify(null, ms(), friendlyError(e) + detail(e))
+            else classify(null, ms(), friendlyError(e) + detail(e, lib.base))
         }
     }
 }
