@@ -134,5 +134,5 @@ LIVE=1 [LIVE_LIB=館代碼] [LIVE_Q=關鍵字] LC_ALL=C.UTF-8 ./gradlew :app:tes
 
 ## ~~Status Site (Github Pages)~~
 
-***部分圖書館不允許台灣以外地區的訪問，因此放棄狀態網頁***
+***部分圖書館不允許台灣以外地區的網路訪問，因此放棄狀態網頁***
 

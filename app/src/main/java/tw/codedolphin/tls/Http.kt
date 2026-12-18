@@ -210,8 +210,26 @@ object DohResolver {
     private val cache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val ENDPOINTS = listOf("https://1.1.1.1/dns-query?name=%s&type=A", "https://8.8.8.8/resolve?name=%s&type=A")
 
+    /** 同時最多幾個 DoH 查詢：十幾個館一起查時全部同時問，常有幾個逾時拿不到答案（狀態頁實測）。 */
+    private val slots = java.util.concurrent.Semaphore(3)
+
     fun lookup(host: String): String? {
         cache[host]?.let { return it }
+        slots.acquire()
+        try {
+            cache[host]?.let { return it }
+            // 兩個服務各問一輪；第一輪全失敗就等一下再問一輪（實測同一個網域隔幾秒再問就查得到）
+            repeat(2) { round ->
+                if (round > 0) Thread.sleep(800)
+                queryOnce(host)?.let { return it }
+            }
+            return null
+        } finally {
+            slots.release()
+        }
+    }
+
+    private fun queryOnce(host: String): String? {
         for (endpoint in ENDPOINTS) {
             val ip = try {
                 val conn = URL(endpoint.format(java.net.URLEncoder.encode(host, "UTF-8"))).openConnection() as HttpURLConnection
@@ -221,6 +239,8 @@ object DohResolver {
                 parse(conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) })
             } catch (e: IOException) {
                 null
+            } catch (e: org.json.JSONException) {
+                null // 服務回了不是 JSON 的內容（被限流或擋掉）
             }
             if (ip != null) { cache[host] = ip; return ip }
         }
