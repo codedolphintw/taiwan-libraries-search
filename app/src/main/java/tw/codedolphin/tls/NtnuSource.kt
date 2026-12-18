@@ -48,6 +48,8 @@ class NtnuSource(private val lib: Library) {
         }
 
         fun parse(html: String, base: String): Pair<Int?, List<Record>> {
+            // 查無結果時 Innovative 會改列索引上相近的「Other relevant titles」，內容和查詢無關（查「除魔派對」列出魔法黑森林、哈利波特 DVD），不是命中
+            if (html.contains("Other relevant titles")) return 0 to emptyList()
             val total = TOTAL.find(html)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
             val records = html.split(Regex("""<a name='anchor_\d+'>""")).drop(1).mapNotNull { parseBlock(it, base) }
             return total to records

@@ -47,6 +47,14 @@ class NtnuParseTest {
     }
 
     @Test
+    fun noHitFallbackListIsEmpty() {
+        // 查無結果時的「Other relevant titles」是無關的相近條目，不能當結果
+        val (total, recs) = NtnuSource.parse("Other relevant titles條目 1-3" + page, "https://www.lib.ntnu.edu.tw")
+        assertEquals(0, total)
+        assertEquals(0, recs.size)
+    }
+
+    @Test
     fun detailIsbn() {
         val page = """<script>params['ISBN'] = id;</script><tr><td>ISBN/ISSN</td><td>9786267757758 (電子資源) : NT580 9786267757857 (PDF)</td></tr>"""
         assertEquals("9786267757758 ; 9786267757857", NtnuSource.detailIsbn(page)) // 電子版和紙本版的 ISBN 都留下
