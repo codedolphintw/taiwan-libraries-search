@@ -146,8 +146,9 @@ class WebScraper(private val context: Context, private val host: ViewGroup) {
  }
  var body=clean(document.body?document.body.innerText:'');
  var m=body.match(/共\s*([\d,]+)\s*(?:筆|件)/);
+ var im=body.match(/ISBN\s*[:：]\s*([0-9][0-9\- ]{8,}[0-9Xx])/);
  if(out.length===0)return sawHeader&&/共\s*0\s*筆|無館藏|查無館藏/.test(body)?JSON.stringify({tables:[],total:0}):null;
- return JSON.stringify({tables:out,total:m?parseInt(m[1].replace(/,/g,'')):null,text:body.substring(0,1500)});
+ return JSON.stringify({tables:out,total:m?parseInt(m[1].replace(/,/g,'')):null,isbn:im?im[1]:'',text:body.substring(0,1500)});
 })()
 """.trimIndent()
     }

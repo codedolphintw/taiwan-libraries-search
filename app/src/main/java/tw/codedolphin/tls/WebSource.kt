@@ -30,13 +30,15 @@ class WebSource(private val lib: Library, private val scraper: WebScraper) {
             val url = it.optString("url")
             val ctx = it.optString("ctx")
             val title = it.optString("title").ifBlank { ctx.take(60) }
+            var isbn = ""
             val copies = try {
-                detail(url)
+                detailWithIsbn(url)?.also { isbn = it.second }?.first
             } catch (e: Exception) {
                 null
             }
             records += Record(
                 title = title,
+                isbn = isbn,
                 detailUrl = url,
                 copies = copies ?: emptyList(),
                 listCounts = Classifier.listCounts(ctx),
@@ -52,9 +54,13 @@ class WebSource(private val lib: Library, private val scraper: WebScraper) {
         return total to records
     }
 
-    fun detail(url: String): List<Copy>? {
+    fun detail(url: String): List<Copy>? = detailWithIsbn(url)?.first
+
+    /** 逐冊館藏，加上書目頁上的 ISBN（列表頁沒有 ISBN，網頁備援靠這個才能和別館合併）。 */
+    fun detailWithIsbn(url: String): Pair<List<Copy>, String>? {
         val raw = scraper.extract(url, WebScraper.detailJs(clickText), timeoutMs = pageTimeout) ?: return null
         val json = JSONObject(raw)
+        val isbn = json.optString("isbn")
         val tables = json.optJSONArray("tables") ?: return null
         val copies = mutableListOf<Copy>()
         for (t in 0 until tables.length()) {
@@ -88,6 +94,6 @@ class WebSource(private val lib: Library, private val scraper: WebScraper) {
                 )
             }
         }
-        return copies
+        return copies to isbn
     }
 }
