@@ -33,7 +33,9 @@ data class Library(
     val isUniversity: Boolean = false,
     /** LINK_ONLY 用：查詢網址樣板，{q} 會換成關鍵字。 */
     val linkTemplate: String? = null,
-    val note: String = ""
+    val note: String = "",
+    /** 伺服器很慢的館（花蓮）：讀取逾時放寬到 60 秒。 */
+    val slow: Boolean = false
 ) {
     fun searchPageUrl(q: Query): String {
         val kw = enc(q.text)
@@ -76,8 +78,8 @@ object Libraries {
     private fun hylib(
         id: String, name: String, region: String, base: String,
         apps: List<String> = emptyList(), udn: String? = null, eb: Pair<String, String>? = null,
-        note: String = ""
-    ) = Library(id, name, region, Platform.HYLIB, base, apps, udn, eb, note = note)
+        note: String = "", slow: Boolean = false
+    ) = Library(id, name, region, Platform.HYLIB, base, apps, udn, eb, note = note, slow = slow)
 
     val ALL: List<Library> = listOf(
         hylib("tpml", "臺北市立圖書館", "北部", "https://book.tpml.edu.tw",
@@ -128,7 +130,7 @@ object Libraries {
             "https://matsucc.e2center.com.tw/webpac",
             note = "舊版查詢系統，直接讀取依基隆格式寫成、尚未實測"),
         hylib("hccc", "花蓮縣公共圖書館", "東部", "https://center.hccc.gov.tw",
-            listOf("hccc.hylib.library"), "hlshcc", "hl" to "hl", note = "伺服器不穩定"),
+            listOf("hccc.hylib.library"), "hlshcc", "hl" to "hl", note = "伺服器不穩定", slow = true),
         hylib("ttct", "臺東縣公共圖書館", "東部", "https://libraryx.ccl.ttct.edu.tw",
             listOf("library.ccl.ttct"), "ttct", "tt" to "tt"),
         Library("ntl", "國立臺灣圖書館", "國家級", Platform.NTL_CIS, "https://cis2.ntl.edu.tw"),

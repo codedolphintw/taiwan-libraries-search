@@ -14,7 +14,7 @@ class WebSource(private val lib: Library, private val scraper: WebScraper) {
     }
 
     /** 舊版 cfm 主機很慢，多給一點時間。 */
-    private val pageTimeout = if (lib.platform == Platform.CFM) 40000L else 25000L
+    private val pageTimeout = if (lib.slow) 60000L else if (lib.platform == Platform.CFM) 40000L else 25000L
 
     private val clickText = if (lib.platform == Platform.MIRACLE_RWD) "詳細" else null
 
