@@ -12,7 +12,7 @@
 >因為 HyRead 使用 Cloudflare 防護，因此目前不支援查詢
 
 >[!WARNING]
->使用 Quad9 DNS(9.9.9.9/dns.quad9.net) 可能引發 DNS 解析失敗的問題(高雄市立圖書館尤為嚴重)，可考慮 Cloudflare DNS(1.1.1.1/one.one.one.one) 或 Google DNS(8.8.8.8/dns.google) 
+>使用 Quad9 DNS(9.9.9.9/dns.quad9.net) 可能引發 DNS 解析失敗的問題(高雄市立圖書館尤為嚴重)，可考慮 Cloudflare DNS(1.1.1.1/one.one.one.one) 或 Google DNS(8.8.8.8/dns.google)
 
 **透過單一 App 查詢台灣各圖書館館藏**
 
@@ -131,10 +131,3 @@ LIVE=1 [LIVE_LIB=館代碼] [LIVE_Q=關鍵字] LC_ALL=C.UTF-8 ./gradlew :app:tes
 ## 授權
 
 [MIT License](LICENSE)
-
-
-## 圖書館網站狀態
-
-各館網站現在連不連得上，每小時自動檢查一次：[狀態頁](https://codedolphintw.github.io/taiwan-libraries-search/)。
-
-檢查是從 GitHub 的伺服器（美國）連線，海外被擋的網站在那邊會顯示連不上，不代表 App 不能用。App 主畫面的「狀態」按鈕則是用手機自己的網路即時檢查。

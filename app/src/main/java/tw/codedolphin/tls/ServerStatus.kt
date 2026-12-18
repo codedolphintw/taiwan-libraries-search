@@ -22,6 +22,10 @@ object ServerStatus {
         }
     }
 
+    /** 找不到網站時把系統回的原話附上（「No address associated」是網域查無、「Unable to resolve」常是 DNS 逾時），方便分辨原因。 */
+    private fun detail(e: Exception): String =
+        if (e is java.net.UnknownHostException) "［${e.message.orEmpty().take(70)}］" else ""
+
     /** 用 App 查詢時同一套連線方式（含 DNS 備援）讀一次該館首頁。 */
     fun check(lib: Library): Result {
         val t0 = System.currentTimeMillis()
@@ -32,7 +36,9 @@ object ServerStatus {
         } catch (e: HttpException) {
             classify(e.code, ms(), null)
         } catch (e: Exception) {
-            classify(null, ms(), friendlyError(e))
+            // 連江：首頁 https 轉址到 http，Android 不給連明文。伺服器有回應，查詢頁本身是 https，不受影響
+            if (e.message.orEmpty().contains("Cleartext HTTP traffic")) Result(Level.OK, ms(), "有回應（首頁轉到 http，被 Android 擋下，查詢不受影響）")
+            else classify(null, ms(), friendlyError(e) + detail(e))
         }
     }
 }
