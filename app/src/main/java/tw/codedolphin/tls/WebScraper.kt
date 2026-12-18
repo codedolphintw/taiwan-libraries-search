@@ -48,6 +48,8 @@ class WebScraper(private val context: Context, private val host: ViewGroup) {
         wv.settings.domStorageEnabled = true
         wv.settings.loadsImagesAutomatically = false
         wv.settings.blockNetworkImage = true
+        // 預設不用快取：花蓮的瀏覽器開著快取時常 503、停用快取才正常（原因不明），其他館也沒有靠快取省到什麼
+        wv.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
         wv.webViewClient = WebViewClient()
         host.addView(wv, FrameLayout.LayoutParams(1080, 1900))
         val t0 = System.currentTimeMillis()

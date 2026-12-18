@@ -9,14 +9,23 @@ import org.json.JSONObject
  * 查詢回傳的每一列都是 key/value 清單（LayoutReturnResult）。
  */
 class HyLibSource(private val lib: Library) {
-    private val http = HttpSession()
+    private var http = HttpSession()
     private var csrf = ""
+    private var fromCache = false
+
+    init {
+        // 慢館（花蓮）的首頁要等十幾秒、還會 503，但取得 token 之後的查詢只要不到一秒：工作階段留著下次用
+        if (lib.slow) SESSIONS[lib.id]?.takeIf { System.currentTimeMillis() - it.at < SESSION_TTL_MS }?.let {
+            http = it.http; csrf = it.csrf; fromCache = true
+        }
+    }
     private val api get() = "${lib.base}/api/HyLibWS/graphql"
 
     private fun ensureSession() {
         if (csrf.isNotEmpty()) return
         val html = retryOnce { http.get("${lib.base}/index", mapOf("Accept" to "text/html"), timeoutMs = if (lib.slow) 60000 else 15000) }
         csrf = Regex(""""csrfToken"\s*:\s*"([^"]+)"""").find(html)?.groupValues?.get(1) ?: ""
+        if (lib.slow && csrf.isNotEmpty()) SESSIONS[lib.id] = Saved(http, csrf, System.currentTimeMillis())
     }
 
     private fun gql(op: String, query: String, variables: JSONObject, referer: String): JSONObject {
@@ -39,8 +48,19 @@ class HyLibSource(private val lib: Library) {
         return json.optJSONObject("data") ?: JSONObject()
     }
 
-    /** 回傳（總筆數, 書目清單），每筆書目附上逐冊館藏。 */
+    /** 回傳（總筆數, 書目清單），每筆書目附上逐冊館藏。用舊的工作階段失敗時，丟掉它、重新取得再查一次。 */
     fun search(q: Query, maxRecords: Int): Pair<Int?, List<Record>> {
+        if (!fromCache) return doSearch(q, maxRecords)
+        return try {
+            doSearch(q, maxRecords)
+        } catch (e: Exception) {
+            SESSIONS.remove(lib.id)
+            http = HttpSession(); csrf = ""; fromCache = false
+            doSearch(q, maxRecords)
+        }
+    }
+
+    private fun doSearch(q: Query, maxRecords: Int): Pair<Int?, List<Record>> {
         ensureSession()
         val field = Library.hylibField(q.mode)
         fun fetch(pageNo: Int): JSONObject? {
@@ -183,7 +203,11 @@ class HyLibSource(private val lib: Library) {
         return if (c.holds == null && holdNum != null) c.copy(holds = holdNum.toInt()) else c
     }
 
+    private class Saved(val http: HttpSession, val csrf: String, val at: Long)
+
     companion object {
+        private val SESSIONS = java.util.concurrent.ConcurrentHashMap<String, Saved>()
+        private const val SESSION_TTL_MS = 20 * 60 * 1000L
         /** 伺服器一頁最多回 100 筆（要求更多也只給 100）。 */
         private const val PAGE_LIMIT = 100
         private const val SEARCH_QUERY =
