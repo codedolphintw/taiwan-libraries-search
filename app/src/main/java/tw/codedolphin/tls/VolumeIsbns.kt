@@ -20,12 +20,20 @@ object VolumeIsbns {
      * 只要有一欄讀不出 ISBN 或冊次、或冊次／ISBN 重複，或不到兩欄就回 null（寧可不拆，也不要把冊次猜錯）。
      */
     fun fromMarc(marc: String): List<Pair<String, String>>? {
-        val lines = marc.lines().filter { (it.startsWith("020") && it.contains("|a")) || (it.startsWith("010") && it.contains("\$a")) }
-        val out = lines.map { line ->
+        val out = marc.lines().mapNotNull { line ->
+            val tag = line.take(3)
+            if (tag != "020" && tag != "010") return@mapNotNull null
             val body = line.drop(3)
-            val a = if (body.contains("|a")) body.substringAfter("|a") else body.substringAfter("\$a")
+            val a = when {
+                body.contains("|a") -> body.substringAfter("|a")
+                body.contains("\$a") -> body.substringAfter("\$a")
+                else -> return@mapNotNull null
+            }
             val lead = a.takeWhile { it.isDigit() || it == '-' || it == 'X' || it == 'x' }
-            val isbn = ISBN.find(lead.replace("-", ""))?.value?.let { Isbn.all(it).firstOrNull() } ?: return null
+            val digits = lead.replace("-", "")
+            // 010 在 MARC21 是 LCCN（不是 ISBN），在 UNIMARC（基隆、雲林）才是 ISBN：010 只收 978/979 開頭的 13 碼，其他跳過
+            if (tag == "010" && !Regex("97[89]\\d{10}").matches(digits)) return@mapNotNull null
+            val isbn = ISBN.find(digits)?.value?.let { Isbn.all(it).firstOrNull() } ?: return null
             val vol = volumeOf(a.substring(lead.length)) ?: return null
             isbn to vol
         }.distinct() // 舊版 CFM 的書目頁把 MARC 印了兩次

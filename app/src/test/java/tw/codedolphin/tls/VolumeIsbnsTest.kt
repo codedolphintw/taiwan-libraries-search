@@ -31,6 +31,8 @@ class VolumeIsbnsTest {
             "020    |a$a|q(卷1 ;|q平裝)\n020    |a$b|q(vol.2;平裝)" to listOf(a to "1", b to "2"),
             // 上下冊、寫法怪異的不處理（對應哪個 ISBN 要猜）
             "020    |a$a|q(上冊 ;|q平裝)\n020    |a$b|q(下冊 ;|q平裝)" to null,
+            // 雲林：UNIMARC 的 010，但子欄用 |（不是 $），ISBN 帶連字號
+            "010 0  |a978-986-95738-1-8|b第1冊 : 平裝|d新臺幣240元\n010 0  |a$b|b第2冊 : 平裝|d新臺幣240元" to listOf("9789869573818" to "1", b to "2"),
             "245 10 |a除魔派對" to null
         ).forEach { (marc, want) -> assertEquals(marc, want, VolumeIsbns.fromMarc(marc)) }
     }
