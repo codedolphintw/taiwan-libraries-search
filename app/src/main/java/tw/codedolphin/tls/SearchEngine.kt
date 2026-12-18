@@ -177,7 +177,7 @@ class SearchEngine(private val scraper: WebScraper) {
                 val t0 = System.currentTimeMillis()
                 try {
                     // 新北：直接呼叫官網的搜尋 API，逐冊狀態再讀書目頁
-                    val (t, r) = NtpcSource(lib, WebSource(lib, scraper)).search(q, maxRecords)
+                    val (t, r) = retryOnce { NtpcSource(lib, WebSource(lib, scraper)).search(q, maxRecords) }
                     total = t; records = r
                 } catch (e: Throwable) {
                     fallbackToWeb(e, t0)
@@ -186,7 +186,7 @@ class SearchEngine(private val scraper: WebScraper) {
                 val t0 = System.currentTimeMillis()
                 try {
                     // 舊版 CFM 系統：頁面是伺服器產生的 HTML，直接讀，不開背景網頁
-                    val (t, r) = CfmSource(lib).search(q, maxRecords)
+                    val (t, r) = retryOnce { CfmSource(lib).search(q, maxRecords) }
                     total = t; records = r
                 } catch (e: Throwable) {
                     fallbackToWeb(e, t0)
@@ -201,7 +201,7 @@ class SearchEngine(private val scraper: WebScraper) {
             }
             Platform.NTL_CIS -> {
                 try {
-                    val (t, r) = NtlSource(lib).search(q, maxRecords)
+                    val (t, r) = retryOnce { NtlSource(lib).search(q, maxRecords) }
                     total = t; records = r
                 } catch (e: Throwable) {
                     error = friendlyError(e)
@@ -209,7 +209,7 @@ class SearchEngine(private val scraper: WebScraper) {
             }
             Platform.NTNU_HOLDING -> {
                 try {
-                    val (t, r) = NtnuSource(lib).search(q, maxRecords)
+                    val (t, r) = retryOnce { NtnuSource(lib).search(q, maxRecords) }
                     total = t; records = r
                 } catch (e: Throwable) {
                     error = friendlyError(e)
@@ -218,7 +218,7 @@ class SearchEngine(private val scraper: WebScraper) {
             Platform.PRIMO -> {
                 try {
                     val cfg = PrimoSource.CONFIGS[lib.id] ?: throw IllegalStateException("沒有設定 Primo 參數")
-                    val (t, r) = PrimoSource(lib, cfg).search(q, maxRecords)
+                    val (t, r) = retryOnce { PrimoSource(lib, cfg).search(q, maxRecords) }
                     total = t; records = r
                 } catch (e: Throwable) {
                     error = friendlyError(e)

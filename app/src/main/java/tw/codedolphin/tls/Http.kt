@@ -239,6 +239,23 @@ object DohResolver {
     }
 }
 
+/** 這種失敗再試一次可能就好：逾時、連線被中斷、對方 5xx 或 429。403、404、憑證問題再試也一樣，不算。 */
+fun isTransient(e: Throwable): Boolean = when (e) {
+    is HttpException -> e.code >= 500 || e.code == 429
+    is javax.net.ssl.SSLException -> false
+    is java.net.SocketTimeoutException, is java.net.SocketException, is java.io.EOFException -> true
+    else -> false
+}
+
+/** 先跑一次；碰到暫時性失敗就等一下再跑一次，第二次的結果（成功或例外）照原樣給出。 */
+fun <T> retryOnce(delayMs: Long = 1500, block: () -> T): T = try {
+    block()
+} catch (e: Exception) {
+    if (!isTransient(e)) throw e
+    Thread.sleep(delayMs)
+    block()
+}
+
 /** 把例外變成給人看的一句話。 */
 fun friendlyError(e: Throwable): String = when (e) {
     is HttpException -> when (e.code) {

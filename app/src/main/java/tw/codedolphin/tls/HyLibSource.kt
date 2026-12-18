@@ -15,7 +15,7 @@ class HyLibSource(private val lib: Library) {
 
     private fun ensureSession() {
         if (csrf.isNotEmpty()) return
-        val html = http.get("${lib.base}/index", mapOf("Accept" to "text/html"))
+        val html = retryOnce { http.get("${lib.base}/index", mapOf("Accept" to "text/html")) }
         csrf = Regex(""""csrfToken"\s*:\s*"([^"]+)"""").find(html)?.groupValues?.get(1) ?: ""
     }
 
@@ -30,15 +30,7 @@ class HyLibSource(private val lib: Library) {
             "Origin" to originOf(lib.base)
         )
         // 有些館的伺服器偶爾逾時或回 5xx，重試一次
-        val text = try {
-            http.postJson(api, body.toString(), headers, timeoutMs = 25000)
-        } catch (e: java.io.IOException) {
-            val retry = e is java.net.SocketTimeoutException || e is java.net.SocketException ||
-                (e is HttpException && e.code >= 500)
-            if (!retry) throw e
-            Thread.sleep(1500)
-            http.postJson(api, body.toString(), headers, timeoutMs = 30000)
-        }
+        val text = retryOnce { http.postJson(api, body.toString(), headers, timeoutMs = 25000) }
         val json = JSONObject(text)
         val errors = json.optJSONArray("errors")
         if (json.isNull("data") && errors != null && errors.length() > 0) {
