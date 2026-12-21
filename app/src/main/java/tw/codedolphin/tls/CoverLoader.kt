@@ -95,7 +95,11 @@ object CoverLoader {
             val bytes = out.toByteArray()
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0) throw CoverFailure("回傳的不是圖片")
+            if (bounds.outWidth <= 0) {
+                // 三民編號不存在時回的是 HTTP 200 的網頁（標題「檔案不存在」），不是 404
+                val head = String(bytes, 0, minOf(bytes.size, 2000), Charsets.UTF_8)
+                throw CoverFailure(if ("檔案不存在" in head) "沒有這本的圖（網站回「檔案不存在」）" else "回傳的不是圖片")
+            }
             if (bounds.outWidth < MIN_PX || bounds.outHeight < MIN_PX) throw CoverFailure("圖太小（${bounds.outWidth}x${bounds.outHeight}）")
             return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
                 inSampleSize = sampleSize(maxOf(bounds.outWidth, bounds.outHeight))
