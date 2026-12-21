@@ -32,6 +32,22 @@ class CoversTest {
         assertEquals(null, Covers.sanmin("97898631900X0"))
     }
 
+    @Test
+    fun sourceNameFollowsTheImageHost() {
+        val cases = listOf(
+            "https://cdnec.sanmin.com.tw/product_images/986/986319008.jpg" to "三民",
+            "https://cdn1.kingstone.com.tw/book/images/a.jpg" to "金石堂",
+            "https://im2.book.com.tw/image/getImage?i=https://www.books.com.tw/img/1.jpg" to "博客來",  // 網址後面帶的 books.com.tw 不能干擾
+            "https://www.books.com.tw/img/001/037/18/001037184.jpg" to "博客來",
+            "https://s2.eslite.com/unsafe/fit-in/x900/s.eslite.com/a.jpg" to "誠品",
+            "https://m.media-amazon.com/images/I/a.jpg" to "Amazon",
+            "https://webpac.ntpclib.gov.tw/MiracleApi/covers?rId=1" to "圖書館",
+            "https://notsanmin.com.tw/a.jpg" to "notsanmin.com.tw",   // 只是結尾像，不是三民
+            "https://www.example.org:8443/a.jpg" to "example.org"
+        )
+        for ((url, want) in cases) assertEquals(url, want, Covers.sourceName(url))
+    }
+
     private fun lib(id: String) = Libraries.ALL.first { it.id == id }
     private val one = "9789861755267"; private val other = "9789861757278"
     private val sanminOne = "https://cdnec.sanmin.com.tw/product_images/986/986175526.jpg"

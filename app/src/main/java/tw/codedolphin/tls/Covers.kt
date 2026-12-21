@@ -26,6 +26,24 @@ object Covers {
         return "https://cdnec.sanmin.com.tw/product_images/${id.substring(0, 3)}/$id.jpg"
     }
 
+    /** 封面網址的來源名稱（畫面上標在圖下面）：認得的書店用中文名，館自己的主機標「圖書館」，其他顯示網域。 */
+    fun sourceName(url: String): String {
+        val host = url.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+        fun has(vararg k: String) = k.any { host == it || host.endsWith(".$it") }
+        return when {
+            has("sanmin.com.tw") -> "三民"
+            has("kingstone.com.tw") -> "金石堂"
+            has("books.com.tw", "book.com.tw") -> "博客來"
+            has("eslite.com", "eslite.dev") -> "誠品"
+            has("media-amazon.com", "images-amazon.com") -> "Amazon"
+            has("readmoo.com") -> "Readmoo"
+            has("findbook.tw") -> "找書網"
+            has("ecimg.tw") -> "PChome"
+            has("gov.tw", "edu.tw") -> "圖書館"
+            else -> host.removePrefix("www.")
+        }
+    }
+
     /**
      * 把館方給的封面欄位整理成可載入的 https 網址，用不了就回空字串。
      * 只收 https（App 不允許明文 HTTP；http 的先改試 https，館的圖床不支援就載入失敗、換下一個候選）；

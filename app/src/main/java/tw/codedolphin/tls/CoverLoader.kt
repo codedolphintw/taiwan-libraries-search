@@ -30,22 +30,22 @@ object CoverLoader {
     private val pool = Executors.newFixedThreadPool(4)
     private val main = Handler(Looper.getMainLooper())
 
-    /** 把 [urls] 裡第一張可用的圖貼到 [view]；沒有可用的就把 [view] 設為 GONE。 */
-    fun load(view: ImageView, urls: List<String>) {
+    /** 把 [urls] 裡第一張可用的圖貼到 [view]（貼上時呼叫 [onShown]，帶實際用的網址）；沒有可用的就把 [view] 設為 GONE。 */
+    fun load(view: ImageView, urls: List<String>, onShown: (String) -> Unit = {}) {
         view.tag = urls
-        next(view, urls, 0)
+        next(view, urls, 0, onShown)
     }
 
-    private fun next(view: ImageView, urls: List<String>, from: Int) {
+    private fun next(view: ImageView, urls: List<String>, from: Int, onShown: (String) -> Unit) {
         var i = from
         while (i < urls.size) {
             val url = urls[i]
             if (recentlyFailed(url)) { i++; continue }
-            cache.get(url)?.let { show(view, it); return }
+            cache.get(url)?.let { show(view, it); onShown(url); return }
             // 搜尋途中畫面會重畫很多次：同一個網址只下載一次，其他要用它的 view 等結果出來再各自接著處理
             val first = waiting[url] == null
             val at = i
-            waiting.getOrPut(url) { mutableListOf() } += { if (view.tag === urls) next(view, urls, at) }
+            waiting.getOrPut(url) { mutableListOf() } += { if (view.tag === urls) next(view, urls, at, onShown) }
             if (first) pool.execute {
                 val bmp = try { fetch(url) } catch (e: Exception) { null }
                 main.post {
