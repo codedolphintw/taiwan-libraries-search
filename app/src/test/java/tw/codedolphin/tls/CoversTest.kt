@@ -23,8 +23,18 @@ class CoversTest {
         assertEquals("", Covers.clean(null, base))
     }
 
+    @Test
+    fun sanminUrlIsDerivedFromTaiwanIsbnOnly() {
+        assertEquals("https://cdnec.sanmin.com.tw/product_images/986/986319008.jpg", Covers.sanmin("9789863190080")) // 實測有圖的
+        assertEquals("https://cdnec.sanmin.com.tw/product_images/626/626748801.jpg", Covers.sanmin("9786267488010"))
+        assertEquals(null, Covers.sanmin("9780141439518"))   // 非台灣 ISBN：圖片編號算不出來
+        assertEquals(null, Covers.sanmin("986319008"))       // 不是 13 碼
+        assertEquals(null, Covers.sanmin("97898631900X0"))
+    }
+
     private fun lib(id: String) = Libraries.ALL.first { it.id == id }
     private val one = "9789861755267"; private val other = "9789861757278"
+    private val sanminOne = "https://cdnec.sanmin.com.tw/product_images/986/986175526.jpg"
     private fun rec(isbn: String, cover: String, isbns: List<String> = listOf(isbn)) =
         Record(title = "原子習慣", isbn = isbn, isbns = isbns, detailUrl = "u", cover = cover, listCounts = ListCounts(total = 1, available = 1))
     private fun res(id: String, r: Record) = LibraryResult(lib(id), records = listOf(r))
@@ -38,13 +48,13 @@ class CoversTest {
             res("hchcc", rec(one, "")),                                                       // 沒圖的館不影響
             res("ilccb", rec(one, "https://set.tw/set.jpg", listOf(one, other)))             // 列了兩個 ISBN：這張圖不知道是哪一本，不用
         ))
-        // 兩館給同一張的排前面；各一館的照網址字串排
-        assertEquals(listOf("https://b.tw/2.jpg", "https://a.tw/1.jpg"), g.books.single().covers)
+        // 三民（由 ISBN 算）排第一；館方的圖兩館給同一張的排前面，各一館的照網址字串排
+        assertEquals(listOf(sanminOne, "https://b.tw/2.jpg", "https://a.tw/1.jpg"), g.books.single().covers)
         // 圖片來自 ISBN 不同的紀錄（併進同一張卡的另一版）：不能拿來當這本的封面
         val mixed = BookAggregate.group(listOf(
             res("tpml", rec(one, "", listOf(one, other))),
             res("typl", rec(other, "https://only-other.tw/x.jpg"))
         ))
-        assertEquals(emptyList<String>(), mixed.books.single().covers)
+        assertEquals(listOf(sanminOne), mixed.books.single().covers)
     }
 }
