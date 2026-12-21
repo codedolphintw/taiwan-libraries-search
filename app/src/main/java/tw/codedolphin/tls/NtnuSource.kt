@@ -24,12 +24,16 @@ class NtnuSource(private val lib: Library) {
         }
         val top = HyLibSource.rank(rows, q).take(maxRecords).map { records[it.getValue("i").toInt()] }
         return total to top.parallelMap { r ->
-            r.copy(isbn = try {
-                detailIsbn(http.get(r.detailUrl, timeoutMs = 20000))
+            val seg = try {
+                isbnSegment(http.get(r.detailUrl, timeoutMs = 20000))
             } catch (e: Exception) {
                 "" // 讀不到只是少一個 ISBN，這筆留在「沒有 ISBN」的卡片
-            })
-        }
+            }
+            val withIsbn = r.copy(isbn = Isbn.all(seg).joinToString(" ; "))
+            // 整套多冊收在一筆（哈利波特 7 冊）：書目頁每個 ISBN 後面標了冊次，館藏的索書號也有，拆成一冊一筆
+            val perVolume = if (Isbn.all(seg).size >= 2) VolumeIsbns.fromIsbnText(seg)?.let { VolumeIsbns.split(withIsbn, it, r.copies) } else null
+            perVolume ?: listOf(withIsbn)
+        }.flatten()
     }
 
     companion object {
@@ -39,13 +43,14 @@ class NtnuSource(private val lib: Library) {
             """<tr>\s*<td>([^<]*)</td><td>(.*?)</td><td>(.*?)</td><td>(.*?)</td><td>.*?</td></tr>""", RegexOption.DOT_MATCHES_ALL
         )
 
-        /** 書目頁的「ISBN/ISSN 9786267757758 (電子資源) : NT580 …」：取第一個有效 ISBN，沒有回空字串。 */
-        fun detailIsbn(html: String): String {
+        /** 書目頁的「ISBN/ISSN 9786267757758 (電子資源) : NT580 …」整段（到「上一筆」「館藏地」之前），沒有回空字串。 */
+        fun isbnSegment(html: String): String {
             val text = html.replace(Regex("<script.*?</script>", RegexOption.DOT_MATCHES_ALL), " ")
                 .replace(Regex("<[^>]+>"), " ")
-            val seg = Regex("""ISBN/ISSN\s*(.{0,120})""").find(text)?.groupValues?.get(1) ?: return ""
-            return Isbn.all(seg).joinToString(" ; ")
+            return Regex("""ISBN/ISSN\s*(.{0,900}?)(?:上一筆|下一筆|館藏地|相關連結|$)""", RegexOption.DOT_MATCHES_ALL).find(text)?.groupValues?.get(1).orEmpty()
         }
+
+        fun detailIsbn(html: String): String = Isbn.all(isbnSegment(html)).joinToString(" ; ")
 
         fun parse(html: String, base: String): Pair<Int?, List<Record>> {
             // 查無結果時 Innovative 會改列索引上相近的「Other relevant titles」，內容和查詢無關（查「除魔派對」列出魔法黑森林、哈利波特 DVD），不是命中

@@ -38,16 +38,17 @@ class NtpcSource(private val lib: Library, private val web: WebSource?) {
         val total = if (data.has("total")) data.optInt("total") else null
         val books = data.optJSONArray("bookinfo") ?: JSONArray()
         val rows = (0 until books.length()).map { toRow(books.getJSONObject(it)) }
-        val records = HyLibSource.rank(rows, q).take(maxRecords).map { r ->
+        val records = HyLibSource.rank(rows, q).take(maxRecords).flatMap { r ->
             val isE = r["feaName"] == "eresource"
             val url = "${lib.base}/content?mId=${r["sid"]}"
+            var isbnLines: List<String> = emptyList()
             val copies = if (isE) null else try {
-                items(r["sid"].orEmpty())
+                bibDetail(r["sid"].orEmpty()).let { (c, lines) -> isbnLines = lines; c }
             } catch (e: Exception) {
                 try { web?.detail(url) } catch (e2: Exception) { null }
             }
             val counts = ListCounts(total = r["holdNum"]?.toIntOrNull(), available = r["onShelveNum"]?.toIntOrNull())
-            Record(
+            val base = Record(
                 title = HyLibSource.cleanTitle(r["title"].orEmpty()).removeSuffix("=").trim().ifBlank { "（無題名）" },
                 author = r["author"].orEmpty(),
                 year = r["year"].orEmpty(),
@@ -64,6 +65,10 @@ class NtpcSource(private val lib: Library, private val web: WebSource?) {
                     else -> ""
                 }
             )
+            // 整套多冊收在一筆書目（噩盡島 13 冊 486 本館藏）：書目上每個 ISBN 標了冊次，館藏冊的索書號也有，拆成一冊一筆
+            val perVolume = if (copies != null && Isbn.all(base.isbn).size >= 2)
+                VolumeIsbns.fromIsbnLines(isbnLines)?.let { VolumeIsbns.split(base, it, copies) } else null
+            perVolume ?: listOf(base)
         }
         return total to records
     }
@@ -89,7 +94,10 @@ class NtpcSource(private val lib: Library, private val web: WebSource?) {
     }
 
     /** 逐冊館藏：官網書目頁「館藏」分頁用的 CatGetBibByBibId。 */
-    fun items(bibId: String): List<Copy> {
+    fun items(bibId: String): List<Copy> = bibDetail(bibId).first
+
+    /** 逐冊館藏，加上書目上「ISBN」欄的每一行（有的整套書每行標了冊次）。 */
+    fun bibDetail(bibId: String): Pair<List<Copy>, List<String>> {
         val k = keys ?: encryptionKeys().also { keys = it }
         val form = JSONObject()
             .put("langId", 4).put("bibId", bibId).put("locations", "").put("itemStatus", "")
@@ -97,8 +105,11 @@ class NtpcSource(private val lib: Library, private val web: WebSource?) {
         val raw = http.postJson(api + "CatGetBibByBibId", encode(form, k), headers(post = true), timeoutMs = 25000)
         val bib = decodeResponse(raw, k).optJSONObject("bibliographic")
             ?: throw IllegalStateException("新北館藏介面格式改變")
-        val arr = bib.optJSONArray("items") ?: return emptyList()
-        return (0 until arr.length()).map { i ->
+        val isbnLines = bib.optJSONObject("briefBib")?.optJSONArray("record")?.let { a ->
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("caption") == "ISBN" }.map { it.optString("value") }
+        }.orEmpty()
+        val arr = bib.optJSONArray("items") ?: return emptyList<Copy>() to isbnLines
+        val copies = (0 until arr.length()).map { i ->
             val it = arr.getJSONObject(i)
             val vol = it.optString("volume_number").trim()
             Classifier.copy(
@@ -110,6 +121,7 @@ class NtpcSource(private val lib: Library, private val web: WebSource?) {
                 dueHint = it.optString("borrowduedate")
             ).let { c -> if (vol.isNotEmpty() && !c.callNo.contains(vol)) c.copy(callNo = "${c.callNo} $vol".trim()) else c }
         }
+        return copies to isbnLines
     }
 
     private var keys: Pair<ByteArray, ByteArray>? = null
