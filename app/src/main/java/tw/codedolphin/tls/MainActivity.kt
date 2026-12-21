@@ -283,38 +283,54 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(0, dp(4), 0, dp(2))
         })
-        if (b.covers.isEmpty()) {
-            card.addView(text)
-        } else {
-            val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            // 載入中先把位置留著（隱形、但佔同樣大小），載好才顯示、確定全部載不到才收掉：
-            // 不然按「展開」整個重畫時，還沒載好的卡片會先變矮、載好再變高，畫面上下跳
-            val cover = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                adjustViewBounds = true
-                contentDescription = "封面"
-            }
-            // 圖下面標這張圖是哪裡來的（實際載到的那一個，載好才顯示）
-            val source = TextView(this).apply {
-                this.text = " " // 先占一行的高度
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                alpha = 0.6f
-            }
-            val coverBox = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(cover, LinearLayout.LayoutParams(dp(72), dp(100)))
-                addView(source, LinearLayout.LayoutParams(dp(72), WRAP))
-                visibility = View.INVISIBLE
-            }
-            head.addView(coverBox, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(12) })
-            head.addView(text, LinearLayout.LayoutParams(0, WRAP, 1f))
-            card.addView(head)
-            CoverLoader.load(cover, b.covers, onNone = { coverBox.visibility = View.GONE }) { url ->
-                source.text = "圖：" + Covers.sourceName(url)
-                coverBox.visibility = View.VISIBLE
+        // 每張書卡固定留一格封面位置：載到圖就顯示圖，沒有就顯示 [NO IMAGE]，下面列出原因。
+        // 位置從一開始就留著，載好或失敗只改格子裡的東西：按「展開」整個重畫時卡片高度不會變，畫面不會上下跳
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "封面"
+        }
+        val noImage = TextView(this).apply {
+            this.text = "[NO IMAGE]"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            alpha = 0.6f
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setStroke(dp(1), 0x66808080)
+                cornerRadius = dp(4).toFloat()
             }
         }
+        val frame = FrameLayout(this).apply {
+            addView(cover, FrameLayout.LayoutParams(MATCH, MATCH))
+            addView(noImage, FrameLayout.LayoutParams(MATCH, MATCH))
+        }
+        // 圖下面標這張圖是哪裡來的（實際載到的那一個）
+        val source = TextView(this).apply {
+            this.text = " " // 先占一行的高度
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            alpha = 0.6f
+        }
+        val coverBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(frame, LinearLayout.LayoutParams(dp(72), dp(100)))
+            addView(source, LinearLayout.LayoutParams(dp(72), WRAP))
+        }
+        head.addView(coverBox, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(12) })
+        head.addView(text, LinearLayout.LayoutParams(0, WRAP, 1f))
+        card.addView(head)
+        val reason = muted("").apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); visibility = View.GONE }
+        card.addView(reason)
+        val none = { failures: List<Pair<String, String>> ->
+            cover.visibility = View.GONE
+            noImage.visibility = View.VISIBLE
+            val why = failures.filter { it.second.isNotBlank() }.map { "${Covers.sourceName(it.first)}：${it.second}" } + b.coverNotes
+            reason.text = "沒有封面" + if (why.isEmpty()) "" else "：" + why.joinToString("；")
+            reason.visibility = View.VISIBLE
+        }
+        if (b.covers.isEmpty()) none(emptyList())
+        else CoverLoader.load(cover, b.covers, onNone = none) { url -> source.text = "圖：" + Covers.sourceName(url) }
         val key = "bk:${b.key}"
         val open = key in expanded
         card.addView(HorizontalScrollView(this).apply {

@@ -33,6 +33,20 @@ class CoversTest {
     }
 
     @Test
+    fun notesExplainWhyTheDataHasNoCover() {
+        fun holders(vararg r: Record) = r.mapIndexed { i, x -> BookHolder(lib("tpml"), x, i) }
+        val single = { r: Record -> r.isbns == listOf(r.isbn) }
+        val foreign = "9780141439518"
+        // 外國 ISBN、各館都沒附圖：兩句
+        assertEquals(listOf("三民：非台灣 ISBN，算不出圖片編號", "各館：搜尋結果都沒附封面"), Covers.notes(foreign, holders(rec(foreign, "")), single))
+        // 台灣 ISBN、附圖的紀錄都是套書：只說套書
+        assertEquals(listOf("各館：附圖的 1 筆紀錄列了多個 ISBN（套書），不能代表這一本"),
+            Covers.notes(one, holders(rec(one, "https://x.tw/set.jpg", listOf(one, other))), single))
+        // 有可用的館方圖：沒有「資料上沒有圖」的原因（若載入失敗，原因由載入端回報）
+        assertEquals(emptyList<String>(), Covers.notes(one, holders(rec(one, "https://x.tw/a.jpg")), single))
+    }
+
+    @Test
     fun sourceNameFollowsTheImageHost() {
         val cases = listOf(
             "https://cdnec.sanmin.com.tw/product_images/986/986319008.jpg" to "三民",

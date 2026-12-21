@@ -63,6 +63,21 @@ object Covers {
     }
 
     /**
+     * 這本書「從資料上就沒有」的封面來源，給畫面顯示沒圖的原因（載入失敗的原因由載入端另外回報）。
+     * 三民算不出網址（非台灣 ISBN）、各館都沒附圖、附了圖但那幾筆是多 ISBN 的套書紀錄，各一句。
+     */
+    fun notes(isbn: String, holders: List<BookHolder>, eligible: (Record) -> Boolean): List<String> {
+        val out = mutableListOf<String>()
+        if (sanmin(isbn) == null) out += "三民：非台灣 ISBN，算不出圖片編號"
+        val withCover = holders.filter { it.record.cover.isNotEmpty() }
+        when {
+            withCover.isEmpty() -> out += "各館：搜尋結果都沒附封面"
+            withCover.none { eligible(it.record) } -> out += "各館：附圖的 ${withCover.size} 筆紀錄列了多個 ISBN（套書），不能代表這一本"
+        }
+        return out
+    }
+
+    /**
      * 這本書的封面候選，順序固定（同一本書每次查都是同一張，畫面不會換圖）：先三民（由 [isbn] 算），再是各館紀錄帶的圖。
      * 館方的圖資格：[eligible] 為真，也就是只列一個 ISBN 且等於書卡 ISBN 的紀錄。
      * 館方的圖排序：有越多館給同一個網址越前面（多館各自獨立給的，比較不會是亂掛的圖），同數量照網址字串排。
