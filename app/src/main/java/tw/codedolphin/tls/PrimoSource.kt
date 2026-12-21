@@ -12,17 +12,13 @@ import org.json.JSONObject
  */
 class PrimoSource(private val lib: Library, private val cfg: Config) {
     /** nde：新版 NDE 介面（館藏頁在 /nde/），否則是舊版 /discovery/。 */
-    /**
-     * phrase：查詢詞要加雙引號（字詞相鄰）。淡江的 contains 會把查詢詞拆開、字詞不相鄰地比對：
-     * 查「除魔派對」回 15 筆不相關的論文，加引號回 0 筆；查「哈利波特」277 筆，加引號 55 筆。其他校加引號只少幾筆，不需要。
-     */
-    data class Config(val inst: String, val vid: String, val inLibraryOnly: Boolean, val nde: Boolean = true, val phrase: Boolean = false)
+    data class Config(val inst: String, val vid: String, val inLibraryOnly: Boolean, val nde: Boolean = true)
 
     private val http = HttpSession()
     private val base = lib.base.trimEnd('/')
 
     fun search(q: Query, maxRecords: Int): Pair<Int?, List<Record>> {
-        val url = apiUrl(base, cfg, field(q.mode), if (cfg.phrase && q.mode != SearchMode.ISBN) "\"${q.text.trim()}\"" else q.text, 20)
+        val url = apiUrl(base, cfg, field(q.mode), queryText(q.text, q.mode), 20)
         val j = JSONObject(http.get(url, mapOf("Accept" to "application/json"), timeoutMs = 30000))
         val total = j.optJSONObject("info")?.optInt("total", -1)?.takeIf { it >= 0 }
         val docs = parseDocs(j.optJSONArray("docs") ?: JSONArray(), cfg.inLibraryOnly)
@@ -51,6 +47,18 @@ class PrimoSource(private val lib: Library, private val cfg: Config) {
     }
 
     companion object {
+        /**
+         * 字詞相鄰：每個詞各自加雙引號。Primo 的 contains 不加引號時會把查詢詞拆開、不相鄰地比對，
+         * 查「特殊傳說」在中央、臺大、成大、國衛院各回 1～6 筆不相關的論文（書名沒有這個詞），淡江回 142 筆；加引號後是 0 筆（實際沒有這本）。
+         * 查詢詞中間有空白時要逐詞加引號、不能整串：整串要求整串相鄰，「哈利波特 魔法石」變 0 筆（書名是「哈利波特：神秘的魔法石」）；
+         * 逐詞加引號時詞和詞之間仍是「且」。抽樣 5 個書名、18 校，書名真的有查詢詞的筆數加引號前後沒有減少。ISBN 不加。
+         */
+        fun queryText(text: String, mode: SearchMode): String {
+            if (mode == SearchMode.ISBN) return text
+            val words = text.split(Regex("\\s+")).map { it.replace("\"", "") }.filter { it.isNotBlank() }
+            return if (words.isEmpty()) text else words.joinToString(" ") { "\"$it\"" }
+        }
+
         /** 查詢用的 API 網址（搜尋和「狀態」頁共用，狀態頁才會測到和查詢一樣的路徑）。 */
         fun apiUrl(base: String, cfg: Config, field: String, text: String, limit: Int) =
             "$base/primaws/rest/pub/pnxs?q=$field,contains,${Library.enc(text)}" +
@@ -66,7 +74,7 @@ class PrimoSource(private val lib: Library, private val cfg: Config) {
             "nycu" to Config("886UST_NYCU", "886UST_NYCU:886UST_NYCU", inLibraryOnly = false, nde = false),
             "scu" to Config("886UCO_SCU", "886UCO_SCU:886SCU_INST", inLibraryOnly = false, nde = false),
             "mcu" to Config("886UCO_MCU", "886UCO_MCU:886MCU_INST", inLibraryOnly = false, nde = false),
-            "tku" to Config("886UCO_TKU", "886UCO_TKU:886TKU_INST", inLibraryOnly = false, nde = false, phrase = true),
+            "tku" to Config("886UCO_TKU", "886UCO_TKU:886TKU_INST", inLibraryOnly = false, nde = false),
             "cycu" to Config("886CYCU_INST", "886CYCU_INST:886CYCU_INST", inLibraryOnly = false, nde = false),
             "nchu" to Config("886NCHU_INST", "886NCHU_INST:886NCHU_INST", inLibraryOnly = false, nde = false),
             "fcu" to Config("886FCU_INST", "886FCU_INST:886FCU_INST", inLibraryOnly = false, nde = false),

@@ -287,16 +287,16 @@ class MainActivity : Activity() {
             card.addView(text)
         } else {
             val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            // 載入前先藏起來（沒有圖就不佔位）；載好才顯示，載不到就維持隱藏
+            // 載入中先把位置留著（隱形、但佔同樣大小），載好才顯示、確定全部載不到才收掉：
+            // 不然按「展開」整個重畫時，還沒載好的卡片會先變矮、載好再變高，畫面上下跳
             val cover = ImageView(this).apply {
-                visibility = View.GONE
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 adjustViewBounds = true
                 contentDescription = "封面"
             }
             // 圖下面標這張圖是哪裡來的（實際載到的那一個，載好才顯示）
             val source = TextView(this).apply {
-                visibility = View.GONE
+                this.text = " " // 先占一行的高度
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                 alpha = 0.6f
@@ -305,13 +305,14 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 addView(cover, LinearLayout.LayoutParams(dp(72), dp(100)))
                 addView(source, LinearLayout.LayoutParams(dp(72), WRAP))
+                visibility = View.INVISIBLE
             }
             head.addView(coverBox, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(12) })
             head.addView(text, LinearLayout.LayoutParams(0, WRAP, 1f))
             card.addView(head)
-            CoverLoader.load(cover, b.covers) { url ->
+            CoverLoader.load(cover, b.covers, onNone = { coverBox.visibility = View.GONE }) { url ->
                 source.text = "圖：" + Covers.sourceName(url)
-                source.visibility = View.VISIBLE
+                coverBox.visibility = View.VISIBLE
             }
         }
         val key = "bk:${b.key}"

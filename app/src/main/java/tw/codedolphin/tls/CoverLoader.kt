@@ -30,13 +30,16 @@ object CoverLoader {
     private val pool = Executors.newFixedThreadPool(4)
     private val main = Handler(Looper.getMainLooper())
 
-    /** 把 [urls] 裡第一張可用的圖貼到 [view]（貼上時呼叫 [onShown]，帶實際用的網址）；沒有可用的就把 [view] 設為 GONE。 */
-    fun load(view: ImageView, urls: List<String>, onShown: (String) -> Unit = {}) {
+    /**
+     * 把 [urls] 裡第一張可用的圖貼到 [view]（貼上時呼叫 [onShown]，帶實際用的網址）；
+     * 全部都不能用時呼叫 [onNone]。快取裡有圖、或網址已知失敗時，兩個回呼都在這次呼叫裡同步完成（畫面重畫不會閃、不會跳）。
+     */
+    fun load(view: ImageView, urls: List<String>, onNone: () -> Unit = {}, onShown: (String) -> Unit = {}) {
         view.tag = urls
-        next(view, urls, 0, onShown)
+        next(view, urls, 0, onShown, onNone)
     }
 
-    private fun next(view: ImageView, urls: List<String>, from: Int, onShown: (String) -> Unit) {
+    private fun next(view: ImageView, urls: List<String>, from: Int, onShown: (String) -> Unit, onNone: () -> Unit) {
         var i = from
         while (i < urls.size) {
             val url = urls[i]
@@ -45,7 +48,7 @@ object CoverLoader {
             // 搜尋途中畫面會重畫很多次：同一個網址只下載一次，其他要用它的 view 等結果出來再各自接著處理
             val first = waiting[url] == null
             val at = i
-            waiting.getOrPut(url) { mutableListOf() } += { if (view.tag === urls) next(view, urls, at, onShown) }
+            waiting.getOrPut(url) { mutableListOf() } += { if (view.tag === urls) next(view, urls, at, onShown, onNone) }
             if (first) pool.execute {
                 val bmp = try { fetch(url) } catch (e: Exception) { null }
                 main.post {
@@ -55,7 +58,7 @@ object CoverLoader {
             }
             return
         }
-        view.visibility = android.view.View.GONE
+        onNone()
     }
 
     private fun recentlyFailed(url: String): Boolean = failed[url]?.let { System.currentTimeMillis() - it < RETRY_AFTER_MS } ?: false
