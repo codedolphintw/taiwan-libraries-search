@@ -110,6 +110,7 @@ class HyLibSource(private val lib: Library) {
                 listCounts = if (isE) null else rowCounts(r)
                     ?: Classifier.listCounts(r.entries.joinToString(" ") { "${it.key} : ${it.value}" }),
                 isEResource = isE || eByCopies,
+                cover = Covers.clean(r["bookImg"], lib.base),
                 isMedia = MediaKind.fromHyLibFea(r["feaName"].orEmpty()) || MediaKind.fromHyLibRow(r["ExecCode1"].orEmpty(), r["description"].orEmpty()),
                 note = when {
                     isE || eByCopies -> "電子書／電子資源，請開館藏頁借閱"

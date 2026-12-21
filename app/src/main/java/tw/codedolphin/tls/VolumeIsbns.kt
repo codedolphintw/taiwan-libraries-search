@@ -96,7 +96,7 @@ object VolumeIsbns {
         return vols.mapNotNull { (isbn, n) ->
             val mine = mapped.filter { n in it.second }.map { it.first }
             if (mine.isEmpty()) null
-            else base.copy(title = if (n.all { it.isDigit() }) "${base.title} 第${n}冊" else "${base.title} $n", isbn = isbn, isbns = listOf(isbn), copies = mine, listCounts = null, note = "")
+            else base.copy(title = if (n.all { it.isDigit() }) "${base.title} 第${n}冊" else "${base.title} $n", isbn = isbn, isbns = listOf(isbn), copies = mine, listCounts = null, note = "", cover = "")
         }
     }
 }

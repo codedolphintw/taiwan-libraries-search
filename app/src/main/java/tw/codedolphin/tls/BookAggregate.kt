@@ -18,7 +18,9 @@ data class Book(
     /** 這本書各館紀錄列出的所有 ISBN-13；電子書平台的項目靠它對上來。 */
     val isbns: Set<String> = emptySet(),
     /** 電子書平台（雲端書庫、udn、iRead、Pubu、國資圖）上 ISBN 對得上的同一本電子書。只會掛在電子版書卡上。 */
-    val ebooks: List<EbookItem> = emptyList()
+    val ebooks: List<EbookItem> = emptyList(),
+    /** 封面網址候選，固定順序，載入失敗換下一個；沒有就空（不顯示圖）。見 [Covers.pick]。 */
+    val covers: List<String> = emptyList()
 ) {
     val key get() = "$isbn|${if (electronic) "e" else "p"}"
 
@@ -72,10 +74,13 @@ object BookAggregate {
                 compareByDescending<BookHolder> { it.record.isAvailable() }
                     .thenBy { h -> Libraries.ALL.indexOfFirst { it.id == h.library.id } }
             )
+            val isbn = orderedIsbns(g.first).first()
             Book(
-                isbn = orderedIsbns(g.first).first(), electronic = g.first.isEResource,
+                isbn = isbn, electronic = g.first.isEResource,
                 title = Titles.withVolume(Titles.pickMajority(g.holders.map { it.record.title }), g.holders.map { it.record.title }), author = g.first.author, year = g.first.year,
-                holders = holders, isbns = g.isbns
+                holders = holders, isbns = g.isbns,
+                // 只用「只列這一個 ISBN」的紀錄的圖：列了好幾個 ISBN 的紀錄只有一張圖，不知道是哪一本
+                covers = Covers.pick(g.holders) { orderedIsbns(it) == listOf(isbn) }
             )
         }.sortedWith(
             // 相關度（各館自己的排序裡最前面的名次）優先，再看幾館可借、幾館有

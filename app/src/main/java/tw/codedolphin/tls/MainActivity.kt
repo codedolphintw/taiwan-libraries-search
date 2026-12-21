@@ -26,6 +26,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -259,14 +260,16 @@ class MainActivity : Activity() {
     /** 一本書一張卡：書名、作者、ISBN、幾館有；館的清單預設收合，展開才列各館。 */
     private fun bookCard(b: Book): View {
         val card = cardBox()
-        card.addView(TextView(this).apply {
-            text = (if (b.electronic) "［電子版］" else "") + b.title.ifBlank { "（無書名）" }
+        // 書名、作者、幾館有：有封面時圖在左、文字在右
+        val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        text.addView(TextView(this).apply {
+            this.text = (if (b.electronic) "［電子版］" else "") + b.title.ifBlank { "（無書名）" }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 3
         })
         val meta = listOf(b.author, b.year, "ISBN ${b.isbn}").filter { it.isNotBlank() }.joinToString("・")
-        card.addView(muted(meta))
+        text.addView(muted(meta))
         val sb = SpannableStringBuilder()
         sb.append("${b.holders.size} 館有")
         if (b.ebooks.isNotEmpty()) sb.append("，另有 ${b.ebooks.joinToString("、") { it.platform }}")
@@ -275,11 +278,27 @@ class MainActivity : Activity() {
         sb.append("   ● ").append(if (avail > 0) "$avail 館現在可借" else "現在都借不到")
         sb.setSpan(ForegroundColorSpan(if (avail > 0) GREEN else ORANGE), start + 3, start + 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         sb.setSpan(StyleSpan(Typeface.BOLD), start + 5, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        card.addView(TextView(this).apply {
-            text = sb
+        text.addView(TextView(this).apply {
+            this.text = sb
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(0, dp(4), 0, dp(2))
         })
+        if (b.covers.isEmpty()) {
+            card.addView(text)
+        } else {
+            val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            // 載入前先藏起來（沒有圖就不佔位）；載好才顯示，載不到就維持隱藏
+            val cover = ImageView(this).apply {
+                visibility = View.GONE
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                adjustViewBounds = true
+                contentDescription = "封面"
+            }
+            head.addView(cover, LinearLayout.LayoutParams(dp(72), dp(100)).apply { marginEnd = dp(12); gravity = Gravity.TOP })
+            head.addView(text, LinearLayout.LayoutParams(0, WRAP, 1f))
+            card.addView(head)
+            CoverLoader.load(cover, b.covers)
+        }
         val key = "bk:${b.key}"
         val open = key in expanded
         card.addView(HorizontalScrollView(this).apply {

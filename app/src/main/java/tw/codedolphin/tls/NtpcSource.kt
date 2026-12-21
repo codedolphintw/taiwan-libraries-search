@@ -57,6 +57,7 @@ class NtpcSource(private val lib: Library, private val web: WebSource?) {
                 copies = copies ?: emptyList(),
                 listCounts = if (isE) null else counts,
                 isEResource = isE,
+                cover = Covers.clean(r["cover"], lib.base),
                 isMedia = MediaKind.fromHyLibFea(r["feaName"].orEmpty()),
                 note = when {
                     isE -> "電子書／電子資源，請開館藏頁借閱"
@@ -83,6 +84,7 @@ class NtpcSource(private val lib: Library, private val web: WebSource?) {
             "author" to arr("authors").distinct().let { a -> a.filter { x -> a.none { it != x && it.startsWith(x) } } }.joinToString("、"),
             "isbn" to arr("isbns").joinToString(" ; "),
             "year" to b.optString("year"),
+            "cover" to b.optString("externalCoverUrl"),
             "feaName" to when {
                 isE -> "eresource"
                 b.optString("recordType").let { it.contains("視聽") || it.contains("影音") } -> "media"

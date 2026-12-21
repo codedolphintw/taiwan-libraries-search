@@ -56,11 +56,12 @@ class VolumeIsbnsTest {
         assertEquals(setOf("2", "3", "4"), VolumeIsbns.volumesOf("v.2-4"))
         val vols = lines.map { l -> l.substringBefore(" ") to VolumeIsbns.volumeOf(l.substringAfter(" "))!! }
         fun copy(callNo: String) = Copy(branch = "A", callNo = callNo, usage = "", status = "在架", category = Category.ON_SHELF, dueDate = null, holds = null, notReservable = false)
-        val base = Record(title = "噩盡島", isbn = "9789866157042 ; 9789866157059 ; 9789866157066", detailUrl = "u")
+        val base = Record(title = "噩盡島", isbn = "9789866157042 ; 9789866157059 ; 9789866157066", detailUrl = "u", cover = "https://x.tw/set.jpg")
         val copies = List(10) { copy("859.6 v.1") } + List(10) { copy("859.6 v.2:2") } + List(10) { copy("859.6 v.3") } + copy("859.6 v.1-3") + copy("859.6 v.13")
         val split = VolumeIsbns.split(base, vols, copies)!!
         assertEquals(listOf(11, 11, 11), split.map { it.copies.size })           // 合訂本每集一份；v.13 這一本不放進任何一集
         assertEquals(listOf("噩盡島 第1冊", "噩盡島 第2冊", "噩盡島 第3冊"), split.map { it.title })
+        assertEquals(listOf("", "", ""), split.map { it.cover })                  // 整套那一張圖不屬於任何一集
         // 對得到某一集的不到九成：不拆
         assertNull(VolumeIsbns.split(base, vols, List(5) { copy("859.6 v.1") } + List(5) { copy("859.6 x") }))
     }

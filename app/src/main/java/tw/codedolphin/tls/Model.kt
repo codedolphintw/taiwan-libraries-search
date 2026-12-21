@@ -43,7 +43,9 @@ data class Record(
     /** 影音資料（DVD、錄影、錄音）。不併進書卡，畫面標 [media]。 */
     val isMedia: Boolean = false,
     val totalCopies: Int? = null,
-    val note: String = ""
+    val note: String = "",
+    /** 這一筆紀錄自己帶的封面網址（館方回傳的，已用 [Covers.clean] 整理過）；沒有就空。整套一筆的紀錄拆成一集一筆時要清掉。 */
+    val cover: String = ""
 ) {
     val summary: Summary by lazy { Summary.of(this) }
 }
