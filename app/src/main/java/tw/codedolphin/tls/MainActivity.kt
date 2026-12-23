@@ -270,8 +270,18 @@ class MainActivity : Activity() {
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 3
         }
-        TitleLoader.load(titleView, b.isbn) { titleView.text = mark + it }
+        // 書名下面標來源，和封面下面的「圖：…」同一個樣子
+        val titleSource = TextView(this).apply {
+            this.text = "書名：圖書館"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            alpha = 0.6f
+        }
+        TitleLoader.load(titleView, b.isbn) {
+            titleView.text = mark + it
+            titleSource.text = "書名：三民"
+        }
         text.addView(titleView)
+        text.addView(titleSource)
         val meta = listOf(b.author, b.year, "ISBN ${b.isbn}").filter { it.isNotBlank() }.joinToString("・")
         text.addView(muted(meta))
         val sb = SpannableStringBuilder()
