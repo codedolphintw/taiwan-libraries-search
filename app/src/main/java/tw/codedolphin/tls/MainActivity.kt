@@ -262,12 +262,16 @@ class MainActivity : Activity() {
         val card = cardBox()
         // 書名、作者、幾館有：有封面時圖在左、文字在右
         val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        text.addView(TextView(this).apply {
-            this.text = (if (b.electronic) "［電子版］" else "") + b.title.ifBlank { "（無書名）" }
+        // 書名以三民為準；還沒查到或三民沒有時，用各館書名比對出來的
+        val mark = if (b.electronic) "［電子版］" else ""
+        val titleView = TextView(this).apply {
+            this.text = mark + b.title.ifBlank { "（無書名）" }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 3
-        })
+        }
+        TitleLoader.load(titleView, b.isbn) { titleView.text = mark + it }
+        text.addView(titleView)
         val meta = listOf(b.author, b.year, "ISBN ${b.isbn}").filter { it.isNotBlank() }.joinToString("・")
         text.addView(muted(meta))
         val sb = SpannableStringBuilder()
@@ -344,7 +348,7 @@ class MainActivity : Activity() {
         if (open) {
             for (h in b.holders) {
                 card.addView(divider())
-                card.addView(holderView(h, "$key/${h.library.id}", b.title))
+                card.addView(holderView(h, "$key/${h.library.id}", TitleLoader.cached(this, b.isbn) ?: b.title))
             }
             for (e in b.ebooks) {
                 card.addView(divider())
@@ -368,7 +372,7 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(0, dp(2), 0, dp(2))
         })
-        // 這一館回傳的書名和卡片上的不同時才列出來（卡片上是多數館的寫法）
+        // 這一館回傳的書名和卡片上的不同時才列出來（卡片上是三民或多數館的寫法）
         if (rec.title.isNotBlank() && rec.title != cardTitle) box.addView(muted("該館書名：${rec.title}"))
         if (rec.note.isNotEmpty()) box.addView(muted(rec.note))
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
