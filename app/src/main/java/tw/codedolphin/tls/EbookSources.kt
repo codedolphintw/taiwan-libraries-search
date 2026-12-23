@@ -37,8 +37,10 @@ object EbookSources {
         val data = JSONObject(text).optJSONObject("data")?.optJSONObject("result")?.optJSONArray("data")
             ?: return emptyList()
         val out = mutableListOf<EbookItem>()
-        for (i in 0 until minOf(max, data.length())) {
+        for (i in 0 until data.length()) {
+            if (out.size >= max) break
             val b = data.getJSONObject(i)
+            if (!relevant(q, HyLibSource.cleanTitle(b.optString("title")), b.optString("author"))) continue
             val lic = b.optJSONObject("authorization")?.optJSONArray("libraryLicenses") ?: JSONArray()
             var natAvail: Int? = null
             var natTotal: Int? = null
@@ -70,6 +72,21 @@ object EbookSources {
             )
         }
         return out
+    }
+
+    /**
+     * 國資圖電子書平台是模糊比對（單字相符就回，加引號也沒用）：查「特殊傳說」回 131 筆，第一頁沒有一筆書名含這四個字。
+     * 書名查詢要書名含每個查詢詞、作者查詢要作者含每個查詢詞（全半形、臺／台、標點視為相同）。
+     * 關鍵字查詢比對的是全文，ISBN 由平台比對，都不過濾。
+     */
+    fun relevant(q: Query, title: String, author: String): Boolean {
+        val field = when (q.mode) {
+            SearchMode.TITLE -> title
+            SearchMode.AUTHOR -> author
+            SearchMode.ISBN, SearchMode.KEYWORD -> return true
+        }
+        val hay = Titles.key(field)
+        return q.text.split(Regex("\\s+")).all { Titles.key(it) in hay }
     }
 
     /** 只留書的 ISBN-13（978／979 開頭）：雜誌條碼（977）和內部編號不算。 */

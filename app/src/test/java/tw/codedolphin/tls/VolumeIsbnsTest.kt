@@ -46,6 +46,14 @@ class VolumeIsbnsTest {
         assertEquals("1", VolumeIsbns.volumeOf("v.01"))
         assertNull(VolumeIsbns.volumeOf("857.7 1011"))
     }
+    @Test fun chineseNumeralVolumes() {
+        // 北市圖 104790《特殊傳說》的 020：冊次是中文數字
+        val cases = listOf("(第一冊 : 平裝)" to "1", "(第十冊)" to "10", "(第十一冊)" to "11", "(第二十冊)" to "20", "第二十三集" to "23", "第一版" to null)
+        for ((text, want) in cases) assertEquals(text, want, VolumeIsbns.volumeOf(text))
+        val marc = "020    |a9789862060100 (第一冊 : 平裝) :|cNT$180\n020    |a9789862062081 (第二十冊 : 平裝) :|cNT$190"
+        assertEquals(listOf("9789862060100" to "1", "9789862062081" to "20"), VolumeIsbns.fromMarc(marc))
+    }
+
     @Test fun newTaipeiSet() {
         // 新北書目的 ISBN 欄：一行一個、冊次在括號裡
         val lines = listOf("9789866157042 (第1冊 : 平裝) : NT$220", "9789866157059 (第2冊 : 平裝) : NT$220", "9789866157066 (第3冊 : 平裝) : NT$220")
@@ -59,10 +67,18 @@ class VolumeIsbnsTest {
         val base = Record(title = "噩盡島", isbn = "9789866157042 ; 9789866157059 ; 9789866157066", detailUrl = "u", cover = "https://x.tw/set.jpg")
         val copies = List(10) { copy("859.6 v.1") } + List(10) { copy("859.6 v.2:2") } + List(10) { copy("859.6 v.3") } + copy("859.6 v.1-3") + copy("859.6 v.13")
         val split = VolumeIsbns.split(base, vols, copies)!!
-        assertEquals(listOf(11, 11, 11), split.map { it.copies.size })           // 合訂本每集一份；v.13 這一本不放進任何一集
-        assertEquals(listOf("噩盡島 第1冊", "噩盡島 第2冊", "噩盡島 第3冊"), split.map { it.title })
-        assertEquals(listOf("", "", ""), split.map { it.cover })                  // 整套那一張圖不屬於任何一集
-        // 對得到某一集的不到九成：不拆
-        assertNull(VolumeIsbns.split(base, vols, List(5) { copy("859.6 v.1") } + List(5) { copy("859.6 x") }))
+        assertEquals(listOf(11, 11, 11, 1), split.map { it.copies.size })        // 合訂本每集一份；v.13 對不到 ISBN，另成一筆
+        assertEquals(listOf("噩盡島 第1冊", "噩盡島 第2冊", "噩盡島 第3冊", "噩盡島 第13冊"), split.map { it.title })
+        assertEquals("" to emptyList<String>(), split.last().let { it.isbn to it.isbns })
+        assertEquals(listOf("", "", "", ""), split.map { it.cover })                  // 整套那一張圖不屬於任何一集
+        // ISBN 欄只列部分冊次（新北 545136 缺第 2 冊等）：列了的併卡，沒列的依冊次各一筆
+        val partial = VolumeIsbns.split(base, listOf(vols[0], vols[2]), List(3) { copy("857.7 v.1") } + List(4) { copy("857.7 v.2") } + List(3) { copy("857.7 v.3") })!!
+        assertEquals(listOf("噩盡島 第1冊" to 3, "噩盡島 第3冊" to 3, "噩盡島 第2冊" to 4), partial.map { it.title to it.copies.size })
+        assertEquals("", partial.last().isbn)
+        // 不看比例：只有 1 本對得到也拆，讀不出冊次的併成一筆「冊次不明」
+        val few = VolumeIsbns.split(base, vols, listOf(copy("859.6 v.1")) + List(5) { copy("859.6 x") })!!
+        assertEquals(listOf("噩盡島 第1冊" to 1, "噩盡島（冊次不明）" to 5), few.map { it.title to it.copies.size })
+        // 一本都對不到：不拆
+        assertNull(VolumeIsbns.split(base, vols, List(5) { copy("859.6 x") }))
     }
 }
