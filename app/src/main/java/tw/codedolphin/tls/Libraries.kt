@@ -35,7 +35,9 @@ data class Library(
     val linkTemplate: String? = null,
     val note: String = "",
     /** 伺服器很慢的館（花蓮）：讀取逾時放寬到 60 秒。 */
-    val slow: Boolean = false
+    val slow: Boolean = false,
+    /** CFM 連江：書名查詢改查「正題名」+「起始以」。用一般書名欄位會拆字比對，大多是雜訊；彰化、臺南不認得這個欄位。 */
+    val mainTitlePrefix: Boolean = false
 ) {
     fun searchPageUrl(q: Query): String {
         val kw = enc(q.text)
@@ -128,8 +130,8 @@ object Libraries {
             listOf("hyweb.mobilegip.hylib_kmccc", "kinmen.hylib.library2"), eb = "km" to "km"),
         Library("matsu", "連江縣公共圖書館", "離島", Platform.CFM,
             "https://matsucc.e2center.com.tw/webpac",
-            note = "舊版查詢系統，直接讀取依基隆格式寫成、尚未實測"),
-        hylib("hccc", "花蓮縣公共圖書館", "東部", "https://center.hccc.gov.tw",
+            note = "舊版查詢系統，直接讀取依基隆格式寫成、尚未實測", mainTitlePrefix = true),
+        hylib("hccc","花蓮縣公共圖書館", "東部", "https://center.hccc.gov.tw",
             listOf("hccc.hylib.library"), "hlshcc", "hl" to "hl", note = "伺服器不穩定", slow = true),
         hylib("ttct", "臺東縣公共圖書館", "東部", "https://libraryx.ccl.ttct.edu.tw",
             listOf("library.ccl.ttct"), "ttct", "tt" to "tt"),

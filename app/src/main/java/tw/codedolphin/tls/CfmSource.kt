@@ -70,8 +70,11 @@ class CfmSource(private val lib: Library) {
     /** advanced：指定欄位的查詢用 m=as（m=ss 的單一查詢只認關鍵字，t/a/i 會回「無符合館藏資料」）。 */
     fun searchUrl(q: Query, listNum: Int = 10, advanced: Boolean = true): String {
         val m = if (advanced && q.mode != SearchMode.KEYWORD) "as" else "ss"
-        val t0 = if (m == "as") field(q.mode) else "k"
-        return "$base/search.cfm?m=$m&k0=${Library.enc(q.text)}&t0=$t0&c0=and&s0=0&w=0&list_num=$listNum&current_page=1"
+        // 「起始以」(s0=1) 只有配「正題名」(t0=mt) 才有作用（2026-12-29 連江實測）
+        val prefix = lib.mainTitlePrefix && q.mode == SearchMode.TITLE && m == "as"
+        val t0 = if (prefix) "mt" else if (m == "as") field(q.mode) else "k"
+        val s0 = if (prefix) 1 else 0
+        return "$base/search.cfm?m=$m&k0=${Library.enc(q.text)}&t0=$t0&c0=and&s0=$s0&w=0&list_num=$listNum&current_page=1"
     }
 
     fun detailUrl(mid: String) = "$base/content.cfm?mid=$mid"

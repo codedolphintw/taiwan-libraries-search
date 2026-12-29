@@ -36,6 +36,21 @@ class CfmParseTest {
         }
     }
 
+    /** 只有連江的書名查詢用正題名 + 起始以；其他館、其他模式、退回的關鍵字查詢不變。 */
+    @Test
+    fun mainTitlePrefixOnlyWhereSupported() {
+        for ((id, mode, advanced, want) in listOf(
+            listOf("matsu", SearchMode.TITLE, true, "&t0=mt&c0=and&s0=1&"),
+            listOf("matsu", SearchMode.TITLE, false, "&t0=k&c0=and&s0=0&"),
+            listOf("matsu", SearchMode.AUTHOR, true, "&t0=a&c0=and&s0=0&"),
+            listOf("chc", SearchMode.TITLE, true, "&t0=t&c0=and&s0=0&")
+        )) {
+            val lib = Libraries.ALL.first { it.id == id }
+            val url = CfmSource(lib).searchUrl(Query("x", mode as SearchMode), advanced = advanced as Boolean)
+            assertEquals(url, true, url.contains(want as String))
+        }
+    }
+
     @Test
     fun itemTableLayouts() {
         fun table(cls: String, branchHead: String) = """
