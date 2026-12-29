@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -12,6 +14,22 @@ import org.json.JSONArray
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+
+/**
+ * 給使用者看的查詢畫面：網頁改放在 [box] 裡、看得見也載圖，讀完不關，直到 [close]。
+ * 只在主執行緒用。
+ */
+class WebStage(val box: ViewGroup, /** 只准停在這個網域（含子網域）；點到別的網站改用瀏覽器開。 */ val domain: String) {
+    var closed = false
+        private set
+    internal var onClose: (() -> Unit)? = null
+
+    fun close() {
+        if (closed) return
+        closed = true
+        onClose?.invoke()
+    }
+}
 
 /**
  * 用看不見的 WebView 開圖書館網頁，等頁面的 JavaScript 跑完，再用一段 JS 把資料讀出來。
@@ -26,32 +44,37 @@ class WebScraper(private val context: Context, private val host: ViewGroup) {
      * 在背景執行緒呼叫，會等到讀到資料或逾時。
      * @param js 每次輪詢執行的 JS，資料還沒好就回傳 null，好了就回傳 JSON 字串
      * @param stable 連續幾次讀到一樣的結果才算穩定
+     * @param onHttpError 有給時，主頁面一回 HTTP 錯誤就結束，用它的回傳值當結果（不等頁面自己重新載入）
+     * @param quick 給一般網頁用：開始載入就每 0.3 秒讀一次，並使用快取（圖書館那些慢網頁維持原本的節奏、不用快取）
+     * @param stage 有給時在那個畫面上查，不放背景
      */
-    fun extract(url: String, js: String, timeoutMs: Long = 25000, stable: Int = 2): String? {
-        slots.acquire()
+    fun extract(url: String, js: String, timeoutMs: Long = 25000, stable: Int = 2, onHttpError: ((Int) -> String)? = null, quick: Boolean = false, stage: WebStage? = null): String? {
+        // 名額是留給圖書館網頁的；quick 的呼叫端自己控制一次開幾頁，不佔名額，也不被圖書館查詢卡住
+        if (!quick) slots.acquire()
         try {
             val latch = CountDownLatch(1)
             var result: String? = null
-            main.post { start(url, js, timeoutMs, stable) { result = it; latch.countDown() } }
+            main.post { start(url, js, timeoutMs, stable, onHttpError, quick, stage) { result = it; latch.countDown() } }
             latch.await(timeoutMs + 10000, TimeUnit.MILLISECONDS)
             return result
         } finally {
-            slots.release()
+            if (!quick) slots.release()
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun start(url: String, js: String, timeoutMs: Long, stable: Int, done: (String?) -> Unit) {
+    private fun start(url: String, js: String, timeoutMs: Long, stable: Int, onHttpError: ((Int) -> String)?, quick: Boolean, stage: WebStage?, done: (String?) -> Unit) {
+        if (stage?.closed == true) { done(null); return }
         val wv = WebView(context)
-        wv.alpha = 0f
+        if (stage == null) wv.alpha = 0f
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
-        wv.settings.loadsImagesAutomatically = false
-        wv.settings.blockNetworkImage = true
+        wv.settings.loadsImagesAutomatically = stage != null
+        wv.settings.blockNetworkImage = stage == null
         // 預設不用快取：花蓮的瀏覽器開著快取時常 503、停用快取才正常（原因不明），其他館也沒有靠快取省到什麼
-        wv.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
-        wv.webViewClient = WebViewClient()
-        host.addView(wv, FrameLayout.LayoutParams(1080, 1900))
+        if (!quick) wv.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+        if (stage == null) host.addView(wv, FrameLayout.LayoutParams(1080, 1900))
+        else stage.box.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val t0 = System.currentTimeMillis()
         var last: String? = null
         var same = 0
@@ -60,10 +83,30 @@ class WebScraper(private val context: Context, private val host: ViewGroup) {
         fun finish(v: String?) {
             if (finished) return
             finished = true
-            host.removeView(wv)
-            wv.stopLoading()
-            wv.destroy()
+            if (stage == null) dispose(host, wv) // 給人看的畫面留著，關閉時才收
             done(v)
+        }
+        stage?.onClose = { finish(last); dispose(stage.box, wv) }
+
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (stage == null || !request.isForMainFrame) return false
+                val to = request.url.host.orEmpty().lowercase()
+                if (to == stage.domain || to.endsWith("." + stage.domain)) return false
+                if (request.url.scheme == "https" || request.url.scheme == "http") {
+                    try {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, request.url).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (e: android.content.ActivityNotFoundException) {
+                        android.util.Log.w("WebScraper", "no browser for external link")
+                    }
+                }
+                return true
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                // 不能在 WebView 自己的回呼裡銷毀它，排到下一輪
+                if (onHttpError != null && request.isForMainFrame) main.post { finish(onHttpError(response.statusCode)) }
+            }
         }
 
         val poll = object : Runnable {
@@ -76,12 +119,18 @@ class WebScraper(private val context: Context, private val host: ViewGroup) {
                         if (same >= stable) { finish(v); return@evaluateJavascript }
                     }
                     if (System.currentTimeMillis() - t0 > timeoutMs) finish(last)
-                    else main.postDelayed(this, 900)
+                    else main.postDelayed(this, if (quick) 300 else 900)
                 }
             }
         }
         wv.loadUrl(url)
-        main.postDelayed(poll, 2000)
+        main.postDelayed(poll, if (quick) 300 else 2000)
+    }
+
+    private fun dispose(parent: ViewGroup, wv: WebView) {
+        parent.removeView(wv)
+        wv.stopLoading()
+        wv.destroy()
     }
 
     private fun decode(raw: String?): String? {

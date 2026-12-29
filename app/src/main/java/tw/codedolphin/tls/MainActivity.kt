@@ -40,6 +40,7 @@ import java.time.temporal.ChronoUnit
 class MainActivity : Activity() {
 
     private lateinit var engine: SearchEngine
+    private lateinit var scraper: WebScraper
     private lateinit var input: EditText
     private lateinit var modes: RadioGroup
     private lateinit var searchBtn: Button
@@ -77,7 +78,8 @@ class MainActivity : Activity() {
             insets
         }
 
-        engine = SearchEngine(WebScraper(this, webHost))
+        scraper = WebScraper(this, webHost)
+        engine = SearchEngine(scraper)
 
         // 標題列
         val top = LinearLayout(this).apply {
@@ -262,7 +264,7 @@ class MainActivity : Activity() {
         val card = cardBox()
         // 書名、作者、幾館有：有封面時圖在左、文字在右
         val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        // 書名以三民為準；還沒查到或三民沒有時，用各館書名比對出來的
+        // 書名以三民為準，三民沒有才看博客來；都沒有或還沒查到時，用各館書名比對出來的
         val mark = if (b.electronic) "［電子版］" else ""
         val titleView = TextView(this).apply {
             this.text = mark + b.title.ifBlank { "（無書名）" }
@@ -276,9 +278,15 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             alpha = 0.6f
         }
-        TitleLoader.load(titleView, b.isbn) {
-            titleView.text = mark + it
-            titleSource.text = "書名：三民"
+        // 走到博客來這一步的書才出現；加在下面「展開」那一排，出現時卡片高度不變
+        val watch = smallButton("看博客來") { showBooksLive(b.isbn) }.apply { visibility = View.GONE }
+        TitleLoader.load(titleView, b.isbn, scraper, onNote = {
+            titleSource.text = "書名：圖書館（$it）"
+            watch.visibility = View.VISIBLE
+        }) {
+            watch.visibility = if (it.source == TitleLoader.BOOKS) View.VISIBLE else View.GONE
+            titleView.text = mark + it.text
+            titleSource.text = "書名：${it.source}"
         }
         text.addView(titleView)
         text.addView(titleSource)
@@ -336,15 +344,30 @@ class MainActivity : Activity() {
         card.addView(head)
         val reason = muted("").apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); visibility = View.GONE }
         card.addView(reason)
-        val none = { failures: List<Pair<String, String>> ->
+        // 最後一個候選是博客來：已經知道網址就直接排進去（畫面重畫不會閃）；不知道時，前面的都失敗才去問
+        val booksCover = TitleLoader.cachedBooksCover(this, b.isbn)
+        val candidates = (b.covers + listOfNotNull(booksCover)).distinct()
+        var askedBooks = booksCover != null
+        val shown = { url: String ->
+            noImage.visibility = View.GONE
+            reason.visibility = View.GONE
+            source.text = "圖：" + Covers.sourceName(url)
+        }
+        fun none(failures: List<Pair<String, String>>) {
             cover.visibility = View.GONE
             noImage.visibility = View.VISIBLE
             val why = failures.filter { it.second.isNotBlank() }.map { "${Covers.sourceName(it.first)}：${it.second}" } + b.coverNotes
             reason.text = "沒有封面" + if (why.isEmpty()) "" else "：" + why.joinToString("；")
             reason.visibility = View.VISIBLE
+            if (!askedBooks) {
+                askedBooks = true
+                TitleLoader.loadBooksCover(cover, b.isbn, scraper) { url ->
+                    CoverLoader.load(cover, (candidates + url).distinct(), onNone = ::none, onShown = shown)
+                }
+            }
         }
-        if (b.covers.isEmpty()) none(emptyList())
-        else CoverLoader.load(cover, b.covers, onNone = none) { url -> source.text = "圖：" + Covers.sourceName(url) }
+        if (candidates.isEmpty()) none(emptyList())
+        else CoverLoader.load(cover, candidates, onNone = ::none, onShown = shown)
         val key = "bk:${b.key}"
         val open = key in expanded
         card.addView(HorizontalScrollView(this).apply {
@@ -353,12 +376,13 @@ class MainActivity : Activity() {
                     if (!expanded.remove(key)) expanded += key
                     render()
                 })
+                addView(watch)
             })
         })
         if (open) {
             for (h in b.holders) {
                 card.addView(divider())
-                card.addView(holderView(h, "$key/${h.library.id}", TitleLoader.cached(this, b.isbn) ?: b.title))
+                card.addView(holderView(h, "$key/${h.library.id}", TitleLoader.cached(this, b.isbn)?.text ?: b.title))
             }
             for (e in b.ebooks) {
                 card.addView(divider())
@@ -366,6 +390,37 @@ class MainActivity : Activity() {
             }
         }
         return card
+    }
+
+    /** 全螢幕開博客來的 ISBN 搜尋頁，當場查一次；上面一行寫 App 判斷的結果，網頁留著到關閉為止。 */
+    private fun showBooksLive(isbn: String) {
+        val status = body("查詢中…（ISBN $isbn）").apply { setTextColor(Color.BLACK) }
+        val box = FrameLayout(this)
+        val stage = WebStage(box, BooksTitles.DOMAIN)
+        val dialog = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar)
+        val bar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(4), dp(4), dp(4))
+            addView(status, LinearLayout.LayoutParams(0, WRAP, 1f))
+            addView(smallButton("關閉") { dialog.dismiss() }.apply { setTextColor(Color.BLACK) })
+        }
+        dialog.setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+            addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(box, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        })
+        dialog.setOnDismissListener { stage.close(); render() }
+        dialog.show()
+        TitleLoader.watchBooks(this, isbn, scraper, stage) { outcome, raw ->
+            status.text = when (outcome) {
+                is BooksTitles.Outcome.Found -> "讀到書名：${outcome.title}"
+                BooksTitles.Outcome.NotFound -> "博客來沒有這本"
+                BooksTitles.Outcome.SetOnly -> "博客來只有套書，不採用"
+                BooksTitles.Outcome.Blocked -> "博客來要求驗證，App 已停止讀取"
+                BooksTitles.Outcome.Unknown -> "讀不到書名" + if (raw == null) "（逾時，頁面上找不到認得的內容）" else "，讀到的內容：${raw.take(200)}"
+            }
+        }
     }
 
     /** 書卡展開後的一館：館名、狀態、開館藏頁、冊明細。 */
@@ -382,7 +437,7 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(0, dp(2), 0, dp(2))
         })
-        // 這一館回傳的書名和卡片上的不同時才列出來（卡片上是三民或多數館的寫法）
+        // 這一館回傳的書名和卡片上的不同時才列出來（卡片上是書店或多數館的寫法）
         if (rec.title.isNotBlank() && rec.title != cardTitle) box.addView(muted("該館書名：${rec.title}"))
         if (rec.note.isNotEmpty()) box.addView(muted(rec.note))
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
