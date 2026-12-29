@@ -79,7 +79,7 @@ object BookAggregate {
             val isbn = orderedIsbns(g.first).first()
             Book(
                 isbn = isbn, electronic = g.first.isEResource,
-                title = Titles.withVolume(Titles.pickMajority(g.holders.map { it.record.title }), g.holders.map { it.record.title }), author = g.first.author, year = g.first.year,
+                title = Titles.withVolume(Titles.pickMajority(g.holders.map { it.record.title }), g.holders.map { it.record.title }), author = Credits.author(g.holders.map { it.record.author }), year = Credits.year(g.holders.map { it.record.year }),
                 holders = holders, isbns = g.isbns,
                 // 只用「只列這一個 ISBN」的紀錄的圖：列了好幾個 ISBN 的紀錄只有一張圖，不知道是哪一本
                 covers = Covers.candidates(isbn, g.holders) { orderedIsbns(it) == listOf(isbn) },
