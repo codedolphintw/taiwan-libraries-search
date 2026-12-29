@@ -130,7 +130,9 @@ class CfmSource(private val lib: Library) {
                 val pub = p("出版資料")
                 val year = pub.flatMap { Regex("""(\d{4})""").findAll(it).map { m -> m.value }.toList() }.lastOrNull() ?: ""
                 val hold = Regex("""館藏量(?:&nbsp;|\s)*\(\s*(\d+)\s*\)""").find(b)?.groupValues?.get(1) ?: ""
-                val type = Regex("""<img[^>]*macheteicons[^>]*alt="([^"]*)"""").find(b)?.groupValues?.get(1)?.let { clean(it) } ?: ""
+                val type = Regex("""<img[^>]*macheteicons[^>]*alt="([^"]*)"""").find(b)?.groupValues?.get(1)?.let { clean(it) }
+                    ?: ICON.findAll(b).firstNotNullOfOrNull { ICON_TYPES[it.groupValues[1]] }
+                    ?: ""
                 mapOf(
                     "mid" to mid,
                     "title" to title,
@@ -143,6 +145,18 @@ class CfmSource(private val lib: Library) {
             }
             return total to hits
         }
+
+        /**
+         * 新版面（彰化、臺南）的資料類型圖示沒有說明文字，只有檔名：換成舊版面圖示說明的用語，後面判斷影音、電子資源才認得。
+         * 檔名和書目頁的「紀錄類型」對照過（2026-12-25 實測兩館）；沒列的（book、score…）不是影音也不是電子資源。
+         */
+        private val ICON = Regex("""<img[^>]*src="template/img/(\w+)\.gif"""")
+        private val ICON_TYPES = mapOf(
+            "projected" to "書目-投影資料、錄影資料、電影片",
+            "musicalsound" to "書目-錄音,音樂表演資料",
+            "nomusicalsound" to "書目-錄音,非音樂表演資料",
+            "e_resource" to "書目-電子資源"
+        )
 
         private val CELL = Regex("""<t[dh][^>]*>(.*?)</t[dh]>""", RegexOption.DOT_MATCHES_ALL)
 

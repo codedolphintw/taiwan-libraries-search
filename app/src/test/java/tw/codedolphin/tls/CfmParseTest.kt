@@ -17,16 +17,22 @@ class CfmParseTest {
         <p>館藏量&nbsp;(2)</p></div></div></div></div><!-- class="book-box" End -->
     """
 
+    /** 彰化的 DVD（mid=225504）：有 ISBN，類型只有一個沒說明文字的圖示。 */
+    private val newListDvd = newList.replace("<p>館藏量", """<img src="template/img/icon_more.png" /><img src="template/img/projected.gif"><p>館藏量""")
+
     @Test
     fun searchLayouts() {
-        for ((html, mid, isbn) in listOf(
-            Triple(oldList, "188285", "9789862060100"), Triple(newList, "496219", "9789862061725")
+        for ((html, mid, isbn, media) in listOf(
+            listOf(oldList, "188285", "9789862060100", false), listOf(newList, "496219", "9789862061725", false),
+            listOf(newList.replace("<p>館藏量", """<img src="template/img/book.gif"><p>館藏量"""), "496219", "9789862061725", false),
+            listOf(newListDvd, "496219", "9789862061725", true)
         )) {
-            val (_, hits) = CfmSource.parseSearch(html)
+            val (_, hits) = CfmSource.parseSearch(html as String)
             assertEquals(1, hits.size)
             assertEquals(mid, hits[0]["mid"])
             assertEquals(isbn, hits[0]["isbn"])
             assertEquals(true, hits[0]["holdNum"]?.isNotEmpty())
+            assertEquals(media, MediaKind.fromCfmType(hits[0]["type"].orEmpty()))
         }
     }
 
