@@ -20,8 +20,8 @@ android {
         applicationId = "tw.codedolphin.tls"
         minSdk = 29
         targetSdk = 35
-        versionCode = 33
-        versionName = "2.10"
+        versionCode = 34
+        versionName = "2.11"
         buildConfigField("String", "NTPC_SIGN_KEY", "\"${localProp("ntpc.signKey")}\"")
         buildConfigField("String", "NTPC_SIGN_IV", "\"${localProp("ntpc.signIv")}\"")
     }

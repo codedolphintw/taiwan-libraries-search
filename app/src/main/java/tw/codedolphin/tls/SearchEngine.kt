@@ -17,6 +17,9 @@ class SearchEngine(private val scraper: WebScraper) {
 
     var maxRecords = 3
 
+    /** CFM 館指定欄位查無時，要不要改用關鍵字再查一次（畫面上的開關）。 */
+    var keywordFallback = false
+
     /** 最近一次查詢的各來源耗時，給「紀錄」畫面看。 */
     @Volatile var timeline: SearchTimeline? = null
         private set
@@ -186,7 +189,7 @@ class SearchEngine(private val scraper: WebScraper) {
                 val t0 = System.currentTimeMillis()
                 try {
                     // 舊版 CFM 系統：頁面是伺服器產生的 HTML，直接讀，不開背景網頁
-                    val (t, r) = retryOnce { CfmSource(lib).search(q, maxRecords) }
+                    val (t, r) = retryOnce { CfmSource(lib, keywordFallback).search(q, maxRecords) }
                     total = t; records = r
                 } catch (e: Throwable) {
                     fallbackToWeb(e, t0)

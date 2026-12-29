@@ -8,7 +8,7 @@ package tw.codedolphin.tls
  *    館藏狀態「仍在館內」／「借出 2027/01/03」、使用類型、預約人數），預設每頁 10 冊，要翻頁。
  * 標記依基隆的頁面寫成；其他三館用同一套系統但沒實測，讀不到時由呼叫端改用背景網頁。
  */
-class CfmSource(private val lib: Library) {
+class CfmSource(private val lib: Library, private val keywordFallback: Boolean = false) {
     private val http = HttpSession()
     private val base = lib.base.trimEnd('/')
 
@@ -16,13 +16,19 @@ class CfmSource(private val lib: Library) {
         var html = http.get(searchUrl(q, 50), timeoutMs = 30000)
         var (total, hits) = parseSearch(html)
         // 指定欄位（書名、作者、ISBN）的查詢要走進階查詢 m=as；少數館（連江）不接受，沒結果時退回關鍵字查詢
-        if (hits.isEmpty() && total == null && q.mode != SearchMode.KEYWORD) {
+        val loose = keywordFallback && hits.isEmpty() && total == null && q.mode != SearchMode.KEYWORD
+        if (loose) {
             html = http.get(searchUrl(q, 50, advanced = false), timeoutMs = 30000)
             parseSearch(html).let { total = it.first; hits = it.second }
         }
         if (hits.isEmpty() && total == null) {
             if (html.contains("無符合館藏資料")) return null to emptyList()
             throw IllegalStateException("搜尋頁格式不符")
+        }
+        // 連江：正題名查無而退回的關鍵字結果是拆字比對，只留書名真的含查詢字的；伺服器的總筆數也不算數
+        if (loose && lib.mainTitlePrefix && q.mode == SearchMode.TITLE) {
+            hits = hits.filter { titleContains(it["title"].orEmpty(), q.text) }
+            total = null
         }
         val top = HyLibSource.rank(hits, q).take(maxRecords)
         val records = top.map { h ->
@@ -109,6 +115,13 @@ class CfmSource(private val lib: Library) {
 
     companion object {
         private const val PAGE = 100
+
+        /** 書名是否含查詢字：忽略標點、空白、大小寫；用空白隔開的多個詞要全部都有。 */
+        fun titleContains(title: String, query: String): Boolean {
+            fun norm(s: String) = s.filter { it.isLetterOrDigit() }.lowercase()
+            val t = norm(title)
+            return query.split(Regex("""[\s　]+""")).all { t.contains(norm(it)) }
+        }
 
         fun field(m: SearchMode) = when (m) {
             SearchMode.TITLE -> "t"

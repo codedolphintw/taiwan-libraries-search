@@ -52,6 +52,17 @@ class CfmParseTest {
     }
 
     @Test
+    fun looseResultsKeepOnlyMatchingTitles() {
+        for ((title, query, want) in listOf(
+            Triple("精靈王國 /", "我，精靈王，缺錢", false),
+            Triple("我, 精靈王, 缺錢! / ", "我，精靈王，缺錢", true),
+            Triple("特殊傳說II : 亙古潛夜篇. 02", "亙古潛夜篇", true),
+            Triple("特殊傳說II : 亙古潛夜篇. 02", "特殊傳說 潛夜", true),
+            Triple("特殊傳說 /", "特殊傳說 潛夜", false)
+        )) assertEquals("$title / $query", want, CfmSource.titleContains(title, query))
+    }
+
+    @Test
     fun itemTableLayouts() {
         fun table(cls: String, branchHead: String) = """
             <table class="$cls"><thead><tr><th>條碼號</th><th>$branchHead</th><th>索書號</th>
