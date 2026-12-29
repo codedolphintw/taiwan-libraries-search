@@ -61,6 +61,7 @@ class VolumeIsbnsTest {
         assertNull(VolumeIsbns.fromIsbnLines(listOf("9789866157042 (平裝)", "9789866157059 (第2冊)")))
         // 館藏索書號：v.2:5 是第 2 部第 5 冊（取 5）；v.2-8 是合訂本（2 到 8 每冊都有一份）
         assertEquals("5", VolumeIsbns.volumeOf("859.6 8473 v.2:5"))
+        assertEquals("2", VolumeIsbns.volumeOf("859.6 8473 v:3:2"))
         assertEquals(setOf("2", "3", "4"), VolumeIsbns.volumesOf("v.2-4"))
         val vols = lines.map { l -> l.substringBefore(" ") to VolumeIsbns.volumeOf(l.substringAfter(" "))!! }
         fun copy(callNo: String) = Copy(branch = "A", callNo = callNo, usage = "", status = "在架", category = Category.ON_SHELF, dueDate = null, holds = null, notReservable = false)

@@ -160,7 +160,7 @@ class WebScraper(private val context: Context, private val host: ViewGroup) {
  var total=null;var m=body.match(/(?:總共|共)\s*([\d,]+)\s*筆/);if(m)total=parseInt(m[1].replace(/,/g,''));
  var empty=/查無|沒有符合|無符合|找不到|(?:總共|共)\s*0\s*筆|0\s*筆資料/.test(body);
  if(order.length===0&&!empty)return null;
- return JSON.stringify({total:total,items:order.slice(0,8).map(function(h){return map[h];})});
+ return JSON.stringify({total:total,items:order.slice(0,20).map(function(h){return map[h];})});
 })()
 """.trimIndent()
 

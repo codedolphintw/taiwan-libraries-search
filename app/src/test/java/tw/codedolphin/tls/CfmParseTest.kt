@@ -36,30 +36,17 @@ class CfmParseTest {
         }
     }
 
-    /** 只有連江的書名查詢用正題名 + 起始以；其他館、其他模式、退回的關鍵字查詢不變。 */
+    /** 只有連江的書名查詢用正題名 + 起始以；其他館、其他模式不變。 */
     @Test
     fun mainTitlePrefixOnlyWhereSupported() {
-        for ((id, mode, advanced, want) in listOf(
-            listOf("matsu", SearchMode.TITLE, true, "&t0=mt&c0=and&s0=1&"),
-            listOf("matsu", SearchMode.TITLE, false, "&t0=k&c0=and&s0=0&"),
-            listOf("matsu", SearchMode.AUTHOR, true, "&t0=a&c0=and&s0=0&"),
-            listOf("chc", SearchMode.TITLE, true, "&t0=t&c0=and&s0=0&")
+        for ((id, mode, want) in listOf(
+            Triple("matsu", SearchMode.TITLE, "&t0=mt&c0=and&s0=1&"),
+            Triple("matsu", SearchMode.AUTHOR, "&t0=a&c0=and&s0=0&"),
+            Triple("chc", SearchMode.TITLE, "&t0=t&c0=and&s0=0&")
         )) {
-            val lib = Libraries.ALL.first { it.id == id }
-            val url = CfmSource(lib).searchUrl(Query("x", mode as SearchMode), advanced = advanced as Boolean)
-            assertEquals(url, true, url.contains(want as String))
+            val url = CfmSource(Libraries.ALL.first { it.id == id }).searchUrl(Query("x", mode))
+            assertEquals(url, true, url.contains(want))
         }
-    }
-
-    @Test
-    fun looseResultsKeepOnlyMatchingTitles() {
-        for ((title, query, want) in listOf(
-            Triple("精靈王國 /", "我，精靈王，缺錢", false),
-            Triple("我, 精靈王, 缺錢! / ", "我，精靈王，缺錢", true),
-            Triple("特殊傳說II : 亙古潛夜篇. 02", "亙古潛夜篇", true),
-            Triple("特殊傳說II : 亙古潛夜篇. 02", "特殊傳說 潛夜", true),
-            Triple("特殊傳說 /", "特殊傳說 潛夜", false)
-        )) assertEquals("$title / $query", want, CfmSource.titleContains(title, query))
     }
 
     @Test

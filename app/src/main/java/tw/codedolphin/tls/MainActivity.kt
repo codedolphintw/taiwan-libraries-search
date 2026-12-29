@@ -23,7 +23,6 @@ import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -136,12 +135,19 @@ class MainActivity : Activity() {
         }
         modes.check(1000 + prefs.getInt("mode", 0).coerceIn(0, SearchMode.values().size - 1))
         content.addView(HorizontalScrollView(this).apply { addView(modes) })
-        content.addView(CheckBox(this).apply {
-            text = "查無時改用關鍵字再查（基隆、彰化、臺南、連江）"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            isChecked = prefs.getBoolean("keywordFallback", false)
-            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("keywordFallback", on).apply() }
-        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(12) })
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), 0, dp(12), 0)
+            addView(TextView(this@MainActivity).apply { text = "每館筆數"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f) })
+            addView(RadioGroup(this@MainActivity).apply {
+                orientation = RadioGroup.HORIZONTAL
+                // id 就用筆數本身（查詢模式那組用 1000 起跳，不會撞）
+                SearchEngine.RECORD_CHOICES.forEach { n -> addView(RadioButton(this@MainActivity).apply { id = n; text = "$n" }) }
+                check(maxRecords())
+                setOnCheckedChangeListener { _, n -> prefs.edit().putInt("maxRecords", n).apply() }
+            })
+        })
 
         progress = TextView(this).apply {
             setPadding(dp(16), dp(4), dp(16), dp(4))
@@ -170,6 +176,9 @@ class MainActivity : Activity() {
 
     // ---------- 查詢 ----------
 
+    private fun maxRecords(): Int =
+        prefs.getInt("maxRecords", SearchEngine.DEFAULT_RECORDS).takeIf { it in SearchEngine.RECORD_CHOICES } ?: SearchEngine.DEFAULT_RECORDS
+
     private fun currentMode(): SearchMode {
         val idx = (modes.checkedRadioButtonId - 1000).coerceIn(0, SearchMode.values().size - 1)
         return SearchMode.values()[idx]
@@ -186,7 +195,7 @@ class MainActivity : Activity() {
         }
         prefs.edit().putInt("mode", mode.ordinal).apply()
         val q = Query(if (mode == SearchMode.ISBN) digits else text, mode)
-        engine.keywordFallback = prefs.getBoolean("keywordFallback", false)
+        engine.maxRecords = maxRecords()
         lastQuery = q
 
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)

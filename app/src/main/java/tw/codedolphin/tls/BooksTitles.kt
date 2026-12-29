@@ -63,6 +63,8 @@ object BooksTitles {
  // 網頁載完 3 秒還是沒有認得的內容，就不等到逾時了
  if(!ids.length){
   if(document.readyState!=='complete')return null;
+  // 被擋時博客來也可能顯示「連線異常」：當成要求驗證，整個停問，不要每 5 分鐘再敲一次
+  if(/連線異常/.test(document.title+body))return JSON.stringify({state:'blocked'});
   window.__tlsDone=window.__tlsDone||Date.now();
   return Date.now()-window.__tlsDone<3000?null:JSON.stringify({state:'unrecognized',page:document.title});
  }

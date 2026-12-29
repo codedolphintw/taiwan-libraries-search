@@ -7,8 +7,8 @@ package tw.codedolphin.tls
  */
 object VolumeIsbns {
     // 冊次的寫法：第2冊／第2册（異體字）／第2集／卷2／v.2／v,2（逗號是打錯，屏東實測）／vol.2／番外（外傳，沒有數字）
-    // 「v.2:5」是第 2 部的第 5 冊（新北實測），冊次取冒號後面的數字
-    private val VOL = Regex("""第\s*(\d+)\s*[冊册集卷部]|卷\s*(\d+)|(?<![A-Za-z])[vV](?:ol)?[.,，]?\s*\d+\s*[\:：]\s*(\d+)|(?<![A-Za-z])[vV](?:ol)?[.,，]?\s*(\d+)|(番外)|第\s*([一二三四五六七八九十]+)\s*[冊册集卷部]""", RegexOption.IGNORE_CASE)
+    // 「v.2:5」是第 2 部的第 5 冊（新北實測），冊次取冒號後面的數字；「v:3:2」是把點打成冒號（新北實測），同樣認
+    private val VOL = Regex("""第\s*(\d+)\s*[冊册集卷部]|卷\s*(\d+)|(?<![A-Za-z])[vV](?:ol)?[.,，\:：]?\s*\d+\s*[\:：]\s*(\d+)|(?<![A-Za-z])[vV](?:ol)?[.,，]?\s*(\d+)|(番外)|第\s*([一二三四五六七八九十]+)\s*[冊册集卷部]""", RegexOption.IGNORE_CASE)
     /** 一冊合訂多集：「v.2-8」。 */
     private val RANGE = Regex("""(?<![A-Za-z])[vV](?:ol)?[.,，]?\s*(\d+)\s*[-~－–]\s*(\d+)""", RegexOption.IGNORE_CASE)
     private val CHINESE = Regex("([一二三四五六七八九]?)(十?)([一二三四五六七八九]?)")
