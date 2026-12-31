@@ -167,6 +167,26 @@ class MainActivity : Activity() {
         intent?.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let {
             input.setText(it.trim().take(100)); startSearch()
         }
+
+        if (!prefs.getBoolean("booksGuideShown", false)) showBooksGuide()
+    }
+
+    /** 第一次使用時請使用者自己開一次博客來。 */
+    private fun showBooksGuide() {
+        AlertDialog.Builder(this)
+            .setTitle("先開一次博客來")
+            .setMessage("三民查不到書名時，App 會到博客來查。博客來有時會要求驗證，App 不會代為處理；" +
+                "先在這裡開一次，看到驗證就自己點過，看到搜尋結果後按「關閉」。")
+            .setPositiveButton("開啟博客來") { _, _ -> showBooksSite() }
+            .setNegativeButton("略過", null)
+            .setOnDismissListener { prefs.edit().putBoolean("booksGuideShown", true).apply() }
+            .show()
+    }
+
+    private fun showBooksSite() {
+        val status = body("看到搜尋結果後按「關閉」").apply { setTextColor(Color.BLACK) }
+        // 開和實際查詢同一個主機的搜尋頁，通過驗證留下的 cookie 才用得上
+        stageDialog(status, onClosed = { TitleLoader.booksOpened() }) { scraper.browse(BooksTitles.searchUrl("9789573317241"), it) }
     }
 
     override fun onDestroy() {
@@ -281,7 +301,7 @@ class MainActivity : Activity() {
         val card = cardBox()
         // 書名、作者、幾館有：有封面時圖在左、文字在右
         val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        // 書名以三民為準，三民沒有才看博客來；都沒有或還沒查到時，用各館書名比對出來的
+        // 書名以三民為準，三民沒有或查不了才看博客來；都沒有或還沒查到時，用各館書名比對出來的
         val mark = if (b.electronic) "［電子版］" else ""
         val titleView = TextView(this).apply {
             this.text = mark + b.title.ifBlank { "（無書名）" }
@@ -303,7 +323,7 @@ class MainActivity : Activity() {
         }) {
             watch.visibility = if (it.source == TitleLoader.BOOKS) View.VISIBLE else View.GONE
             titleView.text = mark + it.text
-            titleSource.text = "書名：${it.source}"
+            titleSource.text = "書名：${it.label}"
         }
         text.addView(titleView)
         text.addView(titleSource)
@@ -412,6 +432,21 @@ class MainActivity : Activity() {
     /** 全螢幕開博客來的 ISBN 搜尋頁，當場查一次；上面一行寫 App 判斷的結果，網頁留著到關閉為止。 */
     private fun showBooksLive(isbn: String) {
         val status = body("查詢中…（ISBN $isbn）").apply { setTextColor(Color.BLACK) }
+        stageDialog(status) { stage ->
+            TitleLoader.watchBooks(this, isbn, scraper, stage) { outcome, raw ->
+                status.text = when (outcome) {
+                    is BooksTitles.Outcome.Found -> "讀到書名：${outcome.title}"
+                    BooksTitles.Outcome.NotFound -> "博客來沒有這本"
+                    BooksTitles.Outcome.SetOnly -> "博客來只有套書，不採用"
+                    BooksTitles.Outcome.Blocked -> "博客來要求驗證，App 已停止讀取"
+                    BooksTitles.Outcome.Unknown -> "讀不到書名" + if (raw == null) "（逾時，頁面上找不到認得的內容）" else "，讀到的內容：${raw.take(200)}"
+                }
+            }
+        }
+    }
+
+    /** 全螢幕網頁畫面：上面一列 [status] 和「關閉」，下面的網頁由 [open] 放進去。關閉時重畫結果。 */
+    private fun stageDialog(status: TextView, onClosed: () -> Unit = {}, open: (WebStage) -> Unit) {
         val box = FrameLayout(this)
         val stage = WebStage(box, BooksTitles.DOMAIN)
         val dialog = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar)
@@ -427,17 +462,9 @@ class MainActivity : Activity() {
             addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(box, LinearLayout.LayoutParams(MATCH, 0, 1f))
         })
-        dialog.setOnDismissListener { stage.close(); render() }
+        dialog.setOnDismissListener { stage.close(); onClosed(); render() }
         dialog.show()
-        TitleLoader.watchBooks(this, isbn, scraper, stage) { outcome, raw ->
-            status.text = when (outcome) {
-                is BooksTitles.Outcome.Found -> "讀到書名：${outcome.title}"
-                BooksTitles.Outcome.NotFound -> "博客來沒有這本"
-                BooksTitles.Outcome.SetOnly -> "博客來只有套書，不採用"
-                BooksTitles.Outcome.Blocked -> "博客來要求驗證，App 已停止讀取"
-                BooksTitles.Outcome.Unknown -> "讀不到書名" + if (raw == null) "（逾時，頁面上找不到認得的內容）" else "，讀到的內容：${raw.take(200)}"
-            }
-        }
+        open(stage)
     }
 
     /** 書卡展開後的一館：館名、狀態、開館藏頁、冊明細。 */

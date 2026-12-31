@@ -89,19 +89,8 @@ class WebScraper(private val context: Context, private val host: ViewGroup) {
         stage?.onClose = { finish(last); dispose(stage.box, wv) }
 
         wv.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (stage == null || !request.isForMainFrame) return false
-                val to = request.url.host.orEmpty().lowercase()
-                if (to == stage.domain || to.endsWith("." + stage.domain)) return false
-                if (request.url.scheme == "https" || request.url.scheme == "http") {
-                    try {
-                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, request.url).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (e: android.content.ActivityNotFoundException) {
-                        android.util.Log.w("WebScraper", "no browser for external link")
-                    }
-                }
-                return true
-            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                stage != null && leaves(stage, request)
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                 // 不能在 WebView 自己的回呼裡銷毀它，排到下一輪
@@ -125,6 +114,39 @@ class WebScraper(private val context: Context, private val host: ViewGroup) {
         }
         wv.loadUrl(url)
         main.postDelayed(poll, if (quick) 300 else 2000)
+    }
+
+    /** 只把網頁開在 [stage] 上給使用者自己操作：不讀內容、不設時限，關閉時才收。只在主執行緒呼叫。 */
+    @SuppressLint("SetJavaScriptEnabled")
+    fun browse(url: String, stage: WebStage) {
+        if (stage.closed) return
+        val wv = WebView(context)
+        wv.settings.javaScriptEnabled = true
+        wv.settings.domStorageEnabled = true
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = leaves(stage, request)
+        }
+        stage.box.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        stage.onClose = {
+            android.webkit.CookieManager.getInstance().flush()
+            dispose(stage.box, wv)
+        }
+        wv.loadUrl(url)
+    }
+
+    /** 主頁面要離開 [stage] 准許的網域：改用瀏覽器開，回 true 表示 WebView 不要跟過去。 */
+    private fun leaves(stage: WebStage, request: WebResourceRequest): Boolean {
+        if (!request.isForMainFrame) return false
+        val to = request.url.host.orEmpty().lowercase()
+        if (to == stage.domain || to.endsWith("." + stage.domain)) return false
+        if (request.url.scheme == "https" || request.url.scheme == "http") {
+            try {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, request.url).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: android.content.ActivityNotFoundException) {
+                android.util.Log.w("WebScraper", "no browser for external link")
+            }
+        }
+        return true
     }
 
     private fun dispose(parent: ViewGroup, wv: WebView) {

@@ -1,35 +1,41 @@
 package tw.codedolphin.tls
 
 /**
- * 三民網路書店的書名：用 ISBN 查搜尋結果頁，取商品的書名（不碰網路、不碰 Android，可以單元測試）。
+ * 三民網路書店的書名：用 ISBN 開商品頁（不碰網路、不碰 Android，可以單元測試）。
+ * GET /product/ean/{isbn} 回一段轉到 /product/index/{編號} 的 script，沒有這本回 404；書名是商品頁的 h1。
+ * 搜尋頁（/search?isbn=）2026-12 改成由 JavaScript 事後載入結果，直接讀不到，不使用。
  * 書卡顯示以它為準，查不到才用各館書名比對（[Titles.pickMajority]）；合併書仍然只看 ISBN。
  */
 object SanminTitles {
-    /** 同一個 ISBN 最多就紙本、電子幾筆；回得比這多代表網站沒照 ISBN 篩，不能信。 */
-    private const val MAX_HITS = 3
-    private val PRODUCT = Regex("""id="Prod\d+"""")
-    private val TITLE = Regex("""<h3[^>]*>(.*?)</h3>""", RegexOption.DOT_MATCHES_ALL)
+    private const val ORIGIN = "https://www.sanmin.com.tw"
+    private val REDIRECT = Regex("""location\.href\s*=\s*['"](/product/index/\d+)['"]""")
+    private val TITLE = Regex("""<h1\b[^>]*>(.*?)</h1>""", RegexOption.DOT_MATCHES_ALL)
     private val EBOOK = Regex("""\s*[(（]電子書[)）]\s*$""")
     private val ENTITY = Regex("""&(#x?[0-9a-fA-F]+|amp|lt|gt|quot|apos|nbsp);""")
     private val TAG = Regex("""<[^>]+>""")
 
-    fun searchUrl(isbn: String) = "https://www.sanmin.com.tw/search?isbn=$isbn"
+    fun productUrl(isbn: String) = "$ORIGIN/product/ean/$isbn"
 
     /**
-     * 回傳書名；三民沒有這本回空字串；看不出來（不是預期的頁面、改版、結果太多）回 null，不能當成沒有。
-     * 紙本優先；只有電子書那筆時，去掉「(電子書)」後使用（書卡自己會標［電子版］）。
+     * 回傳書名；三民沒有這本（404）回空字串；看不出來（不是預期的頁面、改版）回 null，不能當成沒有。
+     * 連線失敗和其他 HTTP 錯誤照樣丟出去。[get] 讀一個網址的內容。
      */
-    fun parse(html: String): String? {
-        val start = html.indexOf("searchLayout")
-        if (start < 0) return null
-        val body = html.substring(start)
-        val blocks = body.split(PRODUCT).drop(1)
-        if (blocks.isEmpty()) return if ("檢查是否有錯別字" in body) "" else null
-        if (blocks.size > MAX_HITS) return null
-        val titles = blocks.mapNotNull { b -> TITLE.find(b)?.let { unescape(it.groupValues[1].replace(TAG, "")).trim() } }
-            .filter { it.isNotEmpty() }
-        val best = titles.firstOrNull { !EBOOK.containsMatchIn(it) } ?: titles.firstOrNull() ?: return null
-        return best.replace(EBOOK, "")
+    fun lookup(isbn: String, get: (String) -> String): String? {
+        val first = try {
+            get(productUrl(isbn))
+        } catch (e: HttpException) {
+            if (e.code == 404) return ""
+            throw e
+        }
+        val path = REDIRECT.find(first)?.groupValues?.get(1) ?: return null
+        return parse(get(ORIGIN + path), isbn)
+    }
+
+    /** 商品頁的書名；頁面上沒有這個 ISBN 或沒有書名回 null。電子書去掉「(電子書)」（書卡自己會標［電子版］）。 */
+    fun parse(html: String, isbn: String): String? {
+        if (isbn !in html) return null
+        val raw = TITLE.find(html)?.groupValues?.get(1) ?: return null
+        return unescape(raw.replace(TAG, "")).trim().replace(EBOOK, "").ifEmpty { null }
     }
 
     private fun unescape(s: String): String = ENTITY.replace(s) { m ->

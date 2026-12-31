@@ -26,5 +26,13 @@ class BooksTitlesTest {
             null to Outcome.Unknown
         )
         for ((raw, expected) in cases) assertEquals("$raw", expected, BooksTitles.parse(raw))
+        val whys = listOf(
+            BooksTitles.onHttpError(403) to "403",
+            BooksTitles.onHttpError(500) to "500",
+            BooksTitles.BLOCKED to "驗證",
+            """{"state":"none"}""" to "無",
+            null to "失敗"
+        )
+        for ((raw, expected) in whys) assertEquals("$raw", expected, BooksTitles.why(BooksTitles.parse(raw), raw))
     }
 }

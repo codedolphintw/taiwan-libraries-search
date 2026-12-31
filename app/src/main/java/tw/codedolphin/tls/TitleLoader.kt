@@ -8,12 +8,15 @@ import android.widget.TextView
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 
-/** 書卡上的書名和它的來源（畫面標「書名：[source]」）。 */
-data class CardTitle(val text: String, val source: String)
+/** 書卡上的書名和它的來源。[sanmin]：來源不是三民時，三民沒給書名的原因（「無」、HTTP 代碼、「失敗」）。 */
+data class CardTitle(val text: String, val source: String, val sanmin: String = "") {
+    /** 畫面標「書名：[label]」。 */
+    val label get() = if (sanmin.isEmpty()) source else "$source（三民$sanmin）"
+}
 
 /**
  * 書卡的書店資料載入。
- * 書名：先三民，三民明確沒有這本才用博客來。封面：三民和各館都沒圖時，才問博客來（[loadBooksCover]）。
+ * 書名：先三民，三民沒有或查不了才用博客來；三民查不了時拿到的博客來書名不存檔，之後還會再問三民。封面：三民和各館都沒圖時，才問博客來（[loadBooksCover]）。
  * 博客來查一次同時拿到書名和封面，兩邊共用同一個佇列，同一本不會查兩次。
  * 查到的存在手機上，同一個 ISBN 不重查；「沒有」只記在這次執行期間（之後可能上架）。
  * 查詢失敗 5 分鐘內不再試。三民同時最多兩個請求；博客來一次一頁，要求驗證就整個停 30 分鐘。
@@ -22,7 +25,7 @@ data class CardTitle(val text: String, val source: String)
 object TitleLoader {
     private const val SANMIN = "三民"
     const val BOOKS = "博客來"
-    private const val ASKING = "三民沒有，正在問博客來"
+    private const val NONE = "無"
     /** 來源 → 存檔名稱，順序就是優先順序。 */
     private val PREFS = linkedMapOf(SANMIN to "sanmin_titles_v1", BOOKS to "books_titles_v2")
     private const val COVER_PREFS = "books_covers_v2"
@@ -34,15 +37,20 @@ object TitleLoader {
     private class CoverWaiter(val view: View, val onCover: (String) -> Unit)
 
     private val known = HashMap<String, CardTitle>()
-    private val notInSanmin = HashSet<String>()
-    /** 博客來沒有可用結果的 ISBN → 畫面上的說明（沒有這本，或只有套書）。 */
+    /** 三民沒給書名的 ISBN → 原因。[NONE] 是確定沒有；其他是查不了，[RETRY_AFTER_MS] 後再問。 */
+    private val sanminMiss = HashMap<String, String>()
+    /** 三民查不了時用博客來的書名：只在記憶體，不存檔。 */
+    private val temporary = HashMap<String, CardTitle>()
+    /** 博客來沒有可用結果的 ISBN → 原因（沒有這本，或只有套書）。 */
     private val notInBooks = HashMap<String, String>()
     /** 這次執行期間博客來讀到的書名；三民確定沒有這本時才拿來用（那時才存到手機上）。 */
     private val booksTitles = HashMap<String, String>()
     private val booksCovers = HashMap<String, String>()
     private val sanminFailed = HashMap<String, Long>()
     private val booksFailed = HashMap<String, Long>()
+    private val booksFailedWhy = HashMap<String, String>()
     private var booksBlockedAt: Long? = null
+    private var booksBlockedWhy = ""
     private val waiting = HashMap<String, MutableList<Waiter>>()
     private val coverWaiting = HashMap<String, MutableList<CoverWaiter>>()
     /** 已經排進博客來佇列、還沒查完的 ISBN。 */
@@ -52,11 +60,14 @@ object TitleLoader {
     private val main = Handler(Looper.getMainLooper())
 
     /** 已經知道的書店書名；不知道或書店都沒有回 null。 */
-    fun cached(context: Context, isbn: String): CardTitle? {
+    fun cached(context: Context, isbn: String): CardTitle? = stored(context, isbn) ?: temporary[isbn]
+
+    private fun stored(context: Context, isbn: String): CardTitle? {
         known[isbn]?.let { return it }
         for ((source, file) in PREFS) {
             val text = context.getSharedPreferences(file, Context.MODE_PRIVATE).getString(isbn, null) ?: continue
-            return CardTitle(text, source).also { known[isbn] = it }
+            // 博客來的書名只有在三民確定沒有時才存檔
+            return CardTitle(text, source, if (source == BOOKS) NONE else "").also { known[isbn] = it }
         }
         return null
     }
@@ -71,17 +82,21 @@ object TitleLoader {
      */
     fun load(view: TextView, isbn: String, scraper: WebScraper, onNote: (String) -> Unit, onTitle: (CardTitle) -> Unit) {
         view.tag = isbn
-        cached(view.context, isbn)?.let { onTitle(it); return }
+        stored(view.context, isbn)?.let { onTitle(it); return }
         val waiter = Waiter(view, onNote, onTitle)
         waiting[isbn]?.let {
             it += waiter
-            if (isbn in notInSanmin) onNote(ASKING)
+            sanminMiss[isbn]?.let { why -> onNote(asking(why)) }
             return
         }
-        if (isbn !in notInSanmin && recent(sanminFailed[isbn], RETRY_AFTER_MS)) return
         waiting[isbn] = mutableListOf(waiter)
         val app = view.context.applicationContext
-        if (isbn in notInSanmin) askBooks(app, isbn, scraper) else askSanmin(app, isbn, scraper)
+        if (sanminMiss[isbn] == NONE || recent(sanminFailed[isbn], RETRY_AFTER_MS)) askBooks(app, isbn, scraper)
+        else {
+            sanminMiss.remove(isbn)
+            temporary.remove(isbn)
+            askSanmin(app, isbn, scraper)
+        }
     }
 
     /**
@@ -105,26 +120,32 @@ object TitleLoader {
 
     private fun askSanmin(app: Context, isbn: String, scraper: WebScraper) = sanminPool.execute {
         if (!onMain { wanted(isbn) }) { main.post { waiting.remove(isbn) }; return@execute }
+        var why = "失敗"
         val title = try {
-            SanminTitles.parse(HttpSession().get(SanminTitles.searchUrl(isbn), timeoutMs = 10000))
+            val http = HttpSession()
+            SanminTitles.lookup(isbn) { http.get(it, timeoutMs = 10000) }
         } catch (e: Exception) {
             android.util.Log.w("TitleLoader", "sanmin $isbn ${e.javaClass.simpleName}")
+            if (e is HttpException) why = e.code.toString()
             null
         }
+        if (title == "") why = NONE
         main.post {
-            when {
-                title == null -> { sanminFailed[isbn] = System.currentTimeMillis(); waiting.remove(isbn) }
-                title.isEmpty() -> { notInSanmin += isbn; askBooks(app, isbn, scraper) }
-                else -> found(app, isbn, CardTitle(title, SANMIN))
+            if (!title.isNullOrEmpty()) found(app, isbn, CardTitle(title, SANMIN))
+            else {
+                sanminMiss[isbn] = why
+                if (why != NONE) sanminFailed[isbn] = System.currentTimeMillis()
+                askBooks(app, isbn, scraper)
             }
         }
     }
 
-    /** 三民沒有這本：博客來已經讀過就直接用；不能問（已知沒有、剛失敗、正在要求驗證）就回報原因；否則排隊。 */
+    /** 三民沒給書名：博客來已經讀過就直接用；不能問（已知沒有、剛失敗、正在要求驗證）就回報原因；否則排隊。 */
     private fun askBooks(app: Context, isbn: String, scraper: WebScraper) {
-        booksTitles[isbn]?.let { found(app, isbn, CardTitle(it, BOOKS)); return }
-        booksNote(isbn)?.let { settle(isbn, it); return }
-        waiting[isbn]?.forEach { if (it.view.tag == isbn) it.onNote(ASKING) }
+        val why = sanminMiss.getValue(isbn)
+        booksTitles[isbn]?.let { found(app, isbn, CardTitle(it, BOOKS, why)); return }
+        booksNote(isbn)?.let { settle(isbn, note(why, it)); return }
+        waiting[isbn]?.forEach { if (it.view.tag == isbn) it.onNote(asking(why)) }
         enqueueBooks(app, isbn, scraper)
     }
 
@@ -133,14 +154,20 @@ object TitleLoader {
         booksPool.execute {
             // 排隊期間可能已經有結果、前一本遇到驗證，或使用者換了關鍵字：開網頁前再問一次
             val skip = onMain { isbn in booksTitles || booksNote(isbn) != null || !(wanted(isbn) || coverWanted(isbn)) }
-            val outcome = if (skip) null else fetchBooks(isbn, scraper, null).first
+            val result = if (skip) null else fetchBooks(isbn, scraper, null)
             main.post {
                 booksQueued -= isbn
-                if (outcome != null) record(app, isbn, outcome)
+                if (result != null) record(app, isbn, result.first, result.second)
                 deliverBooks(app, isbn)
             }
-            if (outcome != null) Thread.sleep(BOOKS_GAP_MS)
+            if (result != null) Thread.sleep(BOOKS_GAP_MS)
         }
+    }
+
+    /** 使用者剛自己開過博客來：之前的停問和失敗不算數，下次顯示書卡時重新問。 */
+    fun booksOpened() {
+        booksBlockedAt = null
+        booksFailed.clear()
     }
 
     /**
@@ -155,7 +182,7 @@ object TitleLoader {
                 if (stage.closed) return@post // 中途關掉，不是查詢失敗
                 // 讀到博客來的正常頁面才算不擋了；逾時、看不懂不能證明
                 if (outcome !is BooksTitles.Outcome.Blocked && outcome !is BooksTitles.Outcome.Unknown) booksBlockedAt = null
-                record(app, isbn, outcome)
+                record(app, isbn, outcome, raw)
                 deliverBooks(app, isbn)
                 onDone(outcome, raw)
             }
@@ -170,7 +197,8 @@ object TitleLoader {
         BooksTitles.Outcome.Unknown to null
     }
 
-    private fun record(app: Context, isbn: String, outcome: BooksTitles.Outcome) {
+    private fun record(app: Context, isbn: String, outcome: BooksTitles.Outcome, raw: String?) {
+        val why = BooksTitles.why(outcome, raw)
         when (outcome) {
             is BooksTitles.Outcome.Found -> {
                 booksTitles[isbn] = outcome.title
@@ -179,34 +207,42 @@ object TitleLoader {
                     app.getSharedPreferences(COVER_PREFS, Context.MODE_PRIVATE).edit().putString(isbn, outcome.cover).apply()
                 }
             }
-            BooksTitles.Outcome.NotFound -> notInBooks[isbn] = "三民、博客來都沒有"
-            BooksTitles.Outcome.SetOnly -> notInBooks[isbn] = "三民沒有，博客來只有套書"
-            BooksTitles.Outcome.Blocked -> booksBlockedAt = System.currentTimeMillis()
-            BooksTitles.Outcome.Unknown -> booksFailed[isbn] = System.currentTimeMillis()
+            BooksTitles.Outcome.NotFound, BooksTitles.Outcome.SetOnly -> notInBooks[isbn] = why
+            BooksTitles.Outcome.Blocked -> { booksBlockedAt = System.currentTimeMillis(); booksBlockedWhy = why }
+            BooksTitles.Outcome.Unknown -> { booksFailed[isbn] = System.currentTimeMillis(); booksFailedWhy[isbn] = why }
         }
     }
 
-    /** 博客來查完（或決定不查）之後，把目前知道的交給等待的卡片。書名只在三民確定沒有這本時才用博客來的。 */
+    /** 博客來查完（或決定不查）之後，把目前知道的交給等待的卡片。書名只在三民沒給時才用博客來的。 */
     private fun deliverBooks(app: Context, isbn: String) {
-        if (isbn in notInSanmin) {
+        sanminMiss[isbn]?.let { why ->
             val title = booksTitles[isbn]
-            if (title != null) found(app, isbn, CardTitle(title, BOOKS))
-            else if (isbn in waiting) settle(isbn, booksNote(isbn).orEmpty())
+            if (title != null) found(app, isbn, CardTitle(title, BOOKS, why))
+            else if (isbn in waiting) settle(isbn, booksNote(isbn)?.let { note(why, it) }.orEmpty())
         }
         val cover = booksCovers[isbn]
         coverWaiting.remove(isbn)?.forEach { if (cover != null && it.view.isAttachedToWindow) it.onCover(cover) }
     }
 
+    /** 博客來現在給不出書名的原因；可以問回 null。 */
     private fun booksNote(isbn: String): String? = when {
         isbn in notInBooks -> notInBooks[isbn]
-        recent(booksBlockedAt, BLOCKED_MS) -> "三民沒有，博客來要求驗證"
-        recent(booksFailed[isbn], RETRY_AFTER_MS) -> "三民沒有，博客來讀取失敗"
+        recent(booksBlockedAt, BLOCKED_MS) -> booksBlockedWhy
+        recent(booksFailed[isbn], RETRY_AFTER_MS) -> booksFailedWhy[isbn]
         else -> null
     }
 
+    private fun note(sanmin: String, books: String) =
+        if (sanmin == books) "三民/博客來$sanmin" else "三民$sanmin/博客來$books"
+
+    private fun asking(sanmin: String) = "三民$sanmin，正在問博客來"
+
     private fun found(app: Context, isbn: String, title: CardTitle) {
-        known[isbn] = title
-        app.getSharedPreferences(PREFS.getValue(title.source), Context.MODE_PRIVATE).edit().putString(isbn, title.text).apply()
+        if (title.source == BOOKS && title.sanmin != NONE) temporary[isbn] = title
+        else {
+            known[isbn] = title
+            app.getSharedPreferences(PREFS.getValue(title.source), Context.MODE_PRIVATE).edit().putString(isbn, title.text).apply()
+        }
         waiting.remove(isbn)?.forEach { if (it.view.tag == isbn) it.onTitle(title) }
     }
 

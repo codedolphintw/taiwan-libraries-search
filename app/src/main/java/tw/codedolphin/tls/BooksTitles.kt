@@ -39,7 +39,20 @@ object BooksTitles {
     fun searchUrl(isbn: String) = "https://search.books.com.tw/search/query/key/$isbn/cat/all"
 
     /** 主頁面回 HTTP 錯誤時直接結束，回這個當結果；403、429、503 是驗證或拒絕，其他算看不懂。 */
-    fun onHttpError(code: Int): String = if (code == 403 || code == 429 || code == 503) BLOCKED else """{"state":"error"}"""
+    fun onHttpError(code: Int): String =
+        JSONObject(if (code == 403 || code == 429 || code == 503) BLOCKED else """{"state":"error"}""").put("code", code).toString()
+
+    /** 書名標示裡接在「博客來」後面的原因：查無是「無」，HTTP 錯誤是代碼，沒有代碼的是「驗證」或「失敗」。 */
+    fun why(outcome: Outcome, raw: String?): String {
+        val code = raw?.let { JSONObject(it).optInt("code") }?.takeIf { it > 0 }?.toString()
+        return when (outcome) {
+            is Outcome.Found -> ""
+            Outcome.NotFound -> "無"
+            Outcome.SetOnly -> "只有套書"
+            Outcome.Blocked -> code ?: "驗證"
+            Outcome.Unknown -> code ?: "失敗"
+        }
+    }
 
     /** 每次輪詢執行；驗證頁馬上回報，結果還沒出來回 null。 */
     val JS = """

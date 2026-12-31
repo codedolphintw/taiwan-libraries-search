@@ -4,24 +4,32 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SanminTitlesTest {
-    private fun page(vararg titles: String) = """<input id="PageUrl" value="/search?isbn=x" /><div class="row searchLayout">""" +
-        titles.mapIndexed { i, t ->
-            """<div id="Prod00$i" class="sProduct"><a href="/product/index/00$i"><img alt="x"></a>
-               <a href="/product/index/00$i" target="_parent">${i + 1}.<h3>$t</h3></a></div>"""
-        }.joinToString("") + "</div>"
+    private val isbn = "9789573317241"
+    private val redirect = "<script>location.href='/product/index/000445398';</script>"
+    private fun product(title: String, code: String = isbn) =
+        """<meta name="description" content="ISBN&#65306;$code"><h1 class="t">$title</h1>"""
 
     @Test
-    fun parse() {
-        val cases = listOf(
-            page("噩盡島II 01") to "噩盡島II 01",
-            page("甲(電子書)", "甲【新版】") to "甲【新版】", // 電子書排前面，仍取紙本
-            page("乙(電子書)") to "乙",
-            page("A &amp; B&#65306;C") to "A & B：C",
-            """<div class="searchLayout">建議您 檢查是否有錯別字</div>""" to "", // 三民沒有
-            """<div class="searchLayout">改版後的頁面</div>""" to null,
-            "<html>驗證頁</html>" to null,
-            page("一", "二", "三", "四") to null // 沒照 ISBN 篩
+    fun lookup() {
+        // 第一頁（字串＝內容、Int＝HTTP 錯誤碼）、商品頁、預期書名
+        val cases = listOf<Triple<Any, String, String?>>(
+            Triple(redirect, product("哈利波特（一）"), "哈利波特（一）"),
+            Triple(redirect, product("乙(電子書)"), "乙"),
+            Triple(redirect, product("A &amp; B&#65306;C"), "A & B：C"),
+            Triple(404, "", ""), // 三民沒有
+            Triple("<html>驗證頁</html>", "", null),
+            Triple(redirect, "<h1>別的頁</h1>", null), // 頁面上沒有這個 ISBN
+            Triple(redirect, product(""), null)
         )
-        for ((html, expected) in cases) assertEquals(html, expected, SanminTitles.parse(html))
+        for ((first, page, expected) in cases) {
+            val got = SanminTitles.lookup(isbn) { url ->
+                when {
+                    url != SanminTitles.productUrl(isbn) -> page
+                    first is Int -> throw HttpException(first, "HTTP $first")
+                    else -> first as String
+                }
+            }
+            assertEquals("$first $page", expected, got)
+        }
     }
 }
