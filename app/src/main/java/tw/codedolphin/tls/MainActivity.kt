@@ -1,14 +1,17 @@
 package tw.codedolphin.tls
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.text.SpannableStringBuilder
@@ -52,6 +55,7 @@ class MainActivity : Activity() {
     private val results = mutableListOf<LibraryResult>()
     private val expanded = mutableSetOf<String>()
     private var running = false
+    private var visible = false
     private var expectedJobs = 0
     private var lastQuery: Query? = null
 
@@ -224,7 +228,19 @@ class MainActivity : Activity() {
         stageDialog(status, onClosed = { TitleLoader.booksOpened() }) { scraper.browse(BooksTitles.searchUrl("9789573317241"), it) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        SearchService.clearDone(this)
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        SearchService.stop(this)
         engine.cancel()
         super.onDestroy()
     }
@@ -267,6 +283,8 @@ class MainActivity : Activity() {
         }
         running = true
         searchBtn.text = "停止"
+        askNotifications()
+        SearchService.start(this, "查詢中…")
         updateProgress()
         render()
         engine.search(q, libs, cards, onResult = { r ->
@@ -277,10 +295,21 @@ class MainActivity : Activity() {
             running = false
             searchBtn.text = "查詢"
             updateProgress()
+            SearchService.stop(this)
+            if (!visible) SearchService.done(this, "「${q.text}」${progress.text}")
         })
     }
 
+    /** Android 13 起通知要使用者同意；只問一次，不同意查詢照樣能在背景跑，只是看不到通知。 */
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || prefs.getBoolean("askedNotifications", false)) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        prefs.edit().putBoolean("askedNotifications", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
     private fun stopSearch() {
+        SearchService.stop(this)
         engine.cancel()
         running = false
         searchBtn.text = "查詢"
@@ -297,6 +326,7 @@ class MainActivity : Activity() {
             if (failed > 0) append("，$failed 館查詢失敗")
             append("。")
         }
+        if (running) SearchService.update(this, progress.text.toString())
     }
 
     // ---------- 畫面 ----------

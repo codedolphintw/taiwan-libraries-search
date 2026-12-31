@@ -14,12 +14,14 @@ import java.util.concurrent.Executors
 
 /**
  * 書卡封面載入：依序試候選網址，第一張載得到、解得開、夠大的就顯示；全部失敗就回報每個網址失敗的原因（畫面顯示 [NO IMAGE] 和原因）。
- * 載過的圖留在記憶體快取，畫面重畫時同步貼上，不會閃。失敗的網址 5 分鐘內不再試（斷網一下不該讓整個執行期間都沒圖）。
+ * 載過的圖留在記憶體快取，畫面重畫時同步貼上，不會閃；也存一份在手機的快取資料夾（最多 50 MB），重開 App 不用重抓。失敗的網址 5 分鐘內不再試（斷網一下不該讓整個執行期間都沒圖）。
  */
 object CoverLoader {
     private const val MAX_BYTES = 3 * 1024 * 1024
     private const val TARGET_PX = 480 // 顯示框約 72x100dp，解到長邊 480px 內已夠清楚
     private const val MIN_PX = 80 // 比這小的多半是占位小圖或縮圖，當作沒圖
+    private const val DISK_BYTES = 50L * 1024 * 1024
+    @Volatile private var disk: DiskCache? = null
 
     private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 16).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -52,10 +54,11 @@ object CoverLoader {
             val first = waiting[url] == null
             val at = i
             waiting.getOrPut(url) { mutableListOf() } += { if (view.tag === urls) next(view, urls, at, onShown, onNone) }
+            val store = disk ?: DiskCache(java.io.File(view.context.cacheDir, "covers"), DISK_BYTES).also { disk = it }
             if (first) pool.execute {
                 var bmp: Bitmap? = null
                 var why = ""
-                try { bmp = fetch(url) } catch (e: CoverFailure) { why = e.message.orEmpty() } catch (e: Exception) { why = friendlyError(e).take(40) }
+                try { bmp = fetch(url, store) } catch (e: CoverFailure) { why = e.message.orEmpty() } catch (e: Exception) { why = friendlyError(e).take(40) }
                 main.post {
                     if (bmp == null) failed[url] = Failure(System.currentTimeMillis(), why) else cache.put(url, bmp!!)
                     waiting.remove(url)?.forEach { it() }
@@ -73,8 +76,21 @@ object CoverLoader {
         view.visibility = android.view.View.VISIBLE
     }
 
-    /** 下載並縮小解碼；不是圖、太大、太小、伺服器回錯誤都丟 [CoverFailure]，訊息就是畫面上要顯示的原因。 */
-    private fun fetch(url: String): Bitmap {
+    /** 手機上有就用手機上的，沒有才下載；解得開的下載結果才存。 */
+    private fun fetch(url: String, store: DiskCache): Bitmap {
+        store.get(url)?.let { saved ->
+            try {
+                return decode(saved)
+            } catch (e: CoverFailure) {
+                store.remove(url)
+            }
+        }
+        val bytes = download(url)
+        return decode(bytes).also { store.put(url, bytes) }
+    }
+
+    /** 下載；太大、伺服器回錯誤丟 [CoverFailure]，訊息就是畫面上要顯示的原因。 */
+    private fun download(url: String): ByteArray {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 8000
@@ -92,21 +108,25 @@ object CoverLoader {
                     if (out.size() > MAX_BYTES) throw CoverFailure("檔案太大")
                 }
             }
-            val bytes = out.toByteArray()
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0) {
-                // 三民編號不存在時回的是 HTTP 200 的網頁（標題「檔案不存在」），不是 404
-                val head = String(bytes, 0, minOf(bytes.size, 2000), Charsets.UTF_8)
-                throw CoverFailure(if ("檔案不存在" in head) "沒有這本的圖（網站回「檔案不存在」）" else "回傳的不是圖片")
-            }
-            if (bounds.outWidth < MIN_PX || bounds.outHeight < MIN_PX) throw CoverFailure("圖太小（${bounds.outWidth}x${bounds.outHeight}）")
-            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
-                inSampleSize = sampleSize(maxOf(bounds.outWidth, bounds.outHeight))
-            }) ?: throw CoverFailure("圖片解不開")
+            return out.toByteArray()
         } finally {
             conn.disconnect()
         }
+    }
+
+    /** 縮小解碼；不是圖、太小丟 [CoverFailure]。 */
+    private fun decode(bytes: ByteArray): Bitmap {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0) {
+            // 三民編號不存在時回的是 HTTP 200 的網頁（標題「檔案不存在」），不是 404
+            val head = String(bytes, 0, minOf(bytes.size, 2000), Charsets.UTF_8)
+            throw CoverFailure(if ("檔案不存在" in head) "沒有這本的圖（網站回「檔案不存在」）" else "回傳的不是圖片")
+        }
+        if (bounds.outWidth < MIN_PX || bounds.outHeight < MIN_PX) throw CoverFailure("圖太小（${bounds.outWidth}x${bounds.outHeight}）")
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+            inSampleSize = sampleSize(maxOf(bounds.outWidth, bounds.outHeight))
+        }) ?: throw CoverFailure("圖片解不開")
     }
 
     internal fun sampleSize(longSide: Int): Int {
