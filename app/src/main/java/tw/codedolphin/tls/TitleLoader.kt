@@ -8,30 +8,36 @@ import android.widget.TextView
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 
-/** 書卡上的書名和它的來源。[sanmin]：來源不是三民時，三民沒給書名的原因（「無」、HTTP 代碼、「失敗」）。 */
-data class CardTitle(val text: String, val source: String, val sanmin: String = "") {
+/** 書卡上的書名和它的來源。[missed]：排在前面的來源沒給書名的原因（[TitleNote.of]）。 */
+data class CardTitle(val text: String, val source: String, val missed: String = "") {
     /** 畫面標「書名：[label]」。 */
-    val label get() = if (sanmin.isEmpty()) source else "$source（三民$sanmin）"
+    val label get() = if (missed.isEmpty()) source else "$source（$missed）"
 }
 
 /**
  * 書卡的書店資料載入。
- * 書名：先三民，三民沒有或查不了才用博客來；三民查不了時拿到的博客來書名不存檔，之後還會再問三民。封面：三民和各館都沒圖時，才問博客來（[loadBooksCover]）。
+ * 書名：先三民，再 Google Books（有填自己的 key 就帶，沒填就用匿名額度試），最後博客來。
+ * 前面的來源是「查不了」（不是明確沒有）時，後面拿到的書名不存檔，之後還會再問一次。封面：三民和各館都沒圖時，才問博客來（[loadBooksCover]）。
  * 博客來查一次同時拿到書名和封面，兩邊共用同一個佇列，同一本不會查兩次。
  * 查到的存在手機上，同一個 ISBN 不重查；「沒有」只記在這次執行期間（之後可能上架）。
- * 查詢失敗 5 分鐘內不再試。三民同時最多兩個請求；博客來一次一頁，要求驗證就整個停 30 分鐘。
+ * 查詢失敗 5 分鐘內不再試。三民同時最多兩個請求；Google 一次一個、間隔 1 秒，key 被拒或超過額度就停 30 分鐘；
+ * 博客來一次一頁，要求驗證就整個停 30 分鐘。
  * 所有欄位只在主執行緒碰，公開的函式只能在主執行緒呼叫。
  */
 object TitleLoader {
     private const val SANMIN = "三民"
+    private const val GOOGLE = "Google"
     const val BOOKS = "博客來"
     private const val NONE = "無"
     /** 來源 → 存檔名稱，順序就是優先順序。 */
-    private val PREFS = linkedMapOf(SANMIN to "sanmin_titles_v1", BOOKS to "books_titles_v2")
+    private val PREFS = linkedMapOf(SANMIN to "sanmin_titles_v1", GOOGLE to "google_titles_v1", BOOKS to "books_titles_v2")
     private const val COVER_PREFS = "books_covers_v2"
     private const val RETRY_AFTER_MS = 5 * 60 * 1000L
     private const val BLOCKED_MS = 30 * 60 * 1000L
     private const val BOOKS_GAP_MS = 3000L
+    private const val GOOGLE_GAP_MS = 1000L
+    /** key 無效、沒開 API、超過額度：換哪一本問結果都一樣，整個停問。 */
+    private val GOOGLE_STOP_CODES = setOf(400, 401, 403, 429)
 
     private class Waiter(val view: TextView, val onNote: (String) -> Unit, val onTitle: (CardTitle) -> Unit)
     private class CoverWaiter(val view: View, val onCover: (String) -> Unit)
@@ -39,11 +45,11 @@ object TitleLoader {
     private val known = HashMap<String, CardTitle>()
     /** 三民沒給書名的 ISBN → 原因。[NONE] 是確定沒有；其他是查不了，[RETRY_AFTER_MS] 後再問。 */
     private val sanminMiss = HashMap<String, String>()
-    /** 三民查不了時用博客來的書名：只在記憶體，不存檔。 */
+    /** 前面的來源查不了時拿到的書名：只在記憶體，不存檔。 */
     private val temporary = HashMap<String, CardTitle>()
     /** 博客來沒有可用結果的 ISBN → 原因（沒有這本，或只有套書）。 */
     private val notInBooks = HashMap<String, String>()
-    /** 這次執行期間博客來讀到的書名；三民確定沒有這本時才拿來用（那時才存到手機上）。 */
+    /** 這次執行期間博客來讀到的書名；前面的來源都沒給時才拿來用。 */
     private val booksTitles = HashMap<String, String>()
     private val booksCovers = HashMap<String, String>()
     private val sanminFailed = HashMap<String, Long>()
@@ -55,6 +61,13 @@ object TitleLoader {
     private val coverWaiting = HashMap<String, MutableList<CoverWaiter>>()
     /** 已經排進博客來佇列、還沒查完的 ISBN。 */
     private val booksQueued = HashSet<String>()
+    /** 輪到博客來決定書名的 ISBN（三民、Google 都沒給）。 */
+    private val booksTurn = HashSet<String>()
+    private val googleMiss = HashMap<String, String>()
+    private val googleFailed = HashMap<String, Long>()
+    private var googleBlockedAt: Long? = null
+    private var googleBlockedWhy = ""
+    private val googlePool = Executors.newSingleThreadExecutor()
     private val sanminPool = Executors.newFixedThreadPool(2)
     private val booksPool = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -66,8 +79,8 @@ object TitleLoader {
         known[isbn]?.let { return it }
         for ((source, file) in PREFS) {
             val text = context.getSharedPreferences(file, Context.MODE_PRIVATE).getString(isbn, null) ?: continue
-            // 博客來的書名只有在三民確定沒有時才存檔
-            return CardTitle(text, source, if (source == BOOKS) NONE else "").also { known[isbn] = it }
+            // 三民以外的書名只有在三民確定沒有時才存檔
+            return CardTitle(text, source, if (source == SANMIN) "" else SANMIN + NONE).also { known[isbn] = it }
         }
         return null
     }
@@ -77,7 +90,7 @@ object TitleLoader {
         booksCovers[isbn] ?: context.getSharedPreferences(COVER_PREFS, Context.MODE_PRIVATE).getString(isbn, null)?.also { booksCovers[isbn] = it }
 
     /**
-     * 查到書名時呼叫 [onTitle]；查不到就保留畫面原本的書名，博客來那一步的原因用 [onNote] 回報。
+     * 查到書名時呼叫 [onTitle]；查不到就保留畫面原本的書名，各來源沒給的原因用 [onNote] 回報。
      * 已經知道的結果在這次呼叫裡同步回報，畫面重畫不會閃。
      */
     fun load(view: TextView, isbn: String, scraper: WebScraper, onNote: (String) -> Unit, onTitle: (CardTitle) -> Unit) {
@@ -86,15 +99,16 @@ object TitleLoader {
         val waiter = Waiter(view, onNote, onTitle)
         waiting[isbn]?.let {
             it += waiter
-            sanminMiss[isbn]?.let { why -> onNote(asking(why)) }
+            if (isbn in sanminMiss) onNote(asking(isbn, if (isbn in booksTurn) BOOKS else GOOGLE))
             return
         }
         waiting[isbn] = mutableListOf(waiter)
         val app = view.context.applicationContext
-        if (sanminMiss[isbn] == NONE || recent(sanminFailed[isbn], RETRY_AFTER_MS)) askBooks(app, isbn, scraper)
+        if (sanminMiss[isbn] == NONE || recent(sanminFailed[isbn], RETRY_AFTER_MS)) afterSanmin(app, isbn, scraper)
         else {
             sanminMiss.remove(isbn)
             temporary.remove(isbn)
+            booksTurn.remove(isbn)
             askSanmin(app, isbn, scraper)
         }
     }
@@ -135,17 +149,75 @@ object TitleLoader {
             else {
                 sanminMiss[isbn] = why
                 if (why != NONE) sanminFailed[isbn] = System.currentTimeMillis()
-                askBooks(app, isbn, scraper)
+                afterSanmin(app, isbn, scraper)
             }
         }
     }
 
-    /** 三民沒給書名：博客來已經讀過就直接用；不能問（已知沒有、剛失敗、正在要求驗證）就回報原因；否則排隊。 */
+    /** 三民沒給書名：Google 現在能問就問，否則換博客來。 */
+    private fun afterSanmin(app: Context, isbn: String, scraper: WebScraper) {
+        val cannot = googleNote(isbn)
+        if (cannot == null) {
+            googleMiss.remove(isbn)
+            waiting[isbn]?.forEach { if (it.view.tag == isbn) it.onNote(asking(isbn, GOOGLE)) }
+            askGoogle(app, isbn, GoogleKey.get(app), scraper)
+        } else {
+            googleMiss[isbn] = cannot
+            askBooks(app, isbn, scraper)
+        }
+    }
+
+    /** Google 現在給不出書名的原因；可以問回 null。 */
+    private fun googleNote(isbn: String): String? = when {
+        googleMiss[isbn] == NONE -> NONE
+        recent(googleBlockedAt, BLOCKED_MS) -> googleBlockedWhy
+        recent(googleFailed[isbn], RETRY_AFTER_MS) -> googleMiss[isbn]
+        else -> null
+    }
+
+    /** [key] 是 null 就不帶 key 問（所有匿名使用者共用一份每日額度，常常是滿的）。 */
+    private fun askGoogle(app: Context, isbn: String, key: String?, scraper: WebScraper) = googlePool.execute {
+        if (!onMain { wanted(isbn) }) { main.post { waiting.remove(isbn) }; return@execute }
+        // 排隊期間前一本可能已經讓整個停問
+        if (onMain { recent(googleBlockedAt, BLOCKED_MS) }) { main.post { afterSanmin(app, isbn, scraper) }; return@execute }
+        var why = "失敗"
+        var code = 0
+        val title = try {
+            val headers = if (key == null) emptyMap() else mapOf(GoogleTitles.KEY_HEADER to key)
+            GoogleTitles.parse(HttpSession().get(GoogleTitles.url(isbn), headers, timeoutMs = 10000), isbn)
+        } catch (e: Exception) {
+            android.util.Log.w("TitleLoader", "google $isbn ${e.javaClass.simpleName}")
+            if (e is HttpException) { code = e.code; why = e.code.toString() }
+            null
+        }
+        if (title == "") why = NONE
+        main.post {
+            // 查詢中途使用者換了 key：這次的結果不算數
+            if (GoogleKey.get(app) != key) afterSanmin(app, isbn, scraper)
+            else if (!title.isNullOrEmpty()) found(app, isbn, CardTitle(title, GOOGLE, TitleNote.of(misses(isbn))), sure(isbn))
+            else {
+                googleMiss[isbn] = why
+                if (code in GOOGLE_STOP_CODES) { googleBlockedAt = System.currentTimeMillis(); googleBlockedWhy = why }
+                if (why != NONE) googleFailed[isbn] = System.currentTimeMillis()
+                askBooks(app, isbn, scraper)
+            }
+        }
+        Thread.sleep(GOOGLE_GAP_MS)
+    }
+
+    /** 使用者改了 Google key：之前因為舊 key 停問、失敗、查無的都重來。 */
+    fun googleKeyChanged() {
+        googleBlockedAt = null
+        googleFailed.clear()
+        googleMiss.clear()
+    }
+
+    /** 三民、Google 都沒給：博客來已經讀過就直接用；不能問（已知沒有、剛失敗、正在要求驗證）就回報原因；否則排隊。 */
     private fun askBooks(app: Context, isbn: String, scraper: WebScraper) {
-        val why = sanminMiss.getValue(isbn)
-        booksTitles[isbn]?.let { found(app, isbn, CardTitle(it, BOOKS, why)); return }
-        booksNote(isbn)?.let { settle(isbn, note(why, it)); return }
-        waiting[isbn]?.forEach { if (it.view.tag == isbn) it.onNote(asking(why)) }
+        booksTurn += isbn
+        booksTitles[isbn]?.let { found(app, isbn, CardTitle(it, BOOKS, TitleNote.of(misses(isbn))), sure(isbn)); return }
+        booksNote(isbn)?.let { settle(isbn, TitleNote.of(misses(isbn) + (BOOKS to it))); return }
+        waiting[isbn]?.forEach { if (it.view.tag == isbn) it.onNote(asking(isbn, BOOKS)) }
         enqueueBooks(app, isbn, scraper)
     }
 
@@ -213,12 +285,12 @@ object TitleLoader {
         }
     }
 
-    /** 博客來查完（或決定不查）之後，把目前知道的交給等待的卡片。書名只在三民沒給時才用博客來的。 */
+    /** 博客來查完（或決定不查）之後，把目前知道的交給等待的卡片。書名只在輪到博客來時才用。 */
     private fun deliverBooks(app: Context, isbn: String) {
-        sanminMiss[isbn]?.let { why ->
+        if (isbn in booksTurn) {
             val title = booksTitles[isbn]
-            if (title != null) found(app, isbn, CardTitle(title, BOOKS, why))
-            else if (isbn in waiting) settle(isbn, booksNote(isbn)?.let { note(why, it) }.orEmpty())
+            if (title != null) found(app, isbn, CardTitle(title, BOOKS, TitleNote.of(misses(isbn))), sure(isbn))
+            else if (isbn in waiting) settle(isbn, booksNote(isbn)?.let { TitleNote.of(misses(isbn) + (BOOKS to it)) }.orEmpty())
         }
         val cover = booksCovers[isbn]
         coverWaiting.remove(isbn)?.forEach { if (cover != null && it.view.isAttachedToWindow) it.onCover(cover) }
@@ -232,13 +304,17 @@ object TitleLoader {
         else -> null
     }
 
-    private fun note(sanmin: String, books: String) =
-        if (sanmin == books) "三民/博客來$sanmin" else "三民$sanmin/博客來$books"
+    /** 三民、Google 裡沒給書名的那些和原因。 */
+    private fun misses(isbn: String) = listOfNotNull(sanminMiss[isbn]?.let { SANMIN to it }, googleMiss[isbn]?.let { GOOGLE to it })
 
-    private fun asking(sanmin: String) = "三民$sanmin，正在問博客來"
+    /** 前面的來源都是明確沒有這本。 */
+    private fun sure(isbn: String) = misses(isbn).all { it.second == NONE }
 
-    private fun found(app: Context, isbn: String, title: CardTitle) {
-        if (title.source == BOOKS && title.sanmin != NONE) temporary[isbn] = title
+    private fun asking(isbn: String, next: String) = "${TitleNote.of(misses(isbn))}，正在問$next"
+
+    /** [keep]：存到手機上；false 只留在記憶體。 */
+    private fun found(app: Context, isbn: String, title: CardTitle, keep: Boolean = true) {
+        if (!keep) temporary[isbn] = title
         else {
             known[isbn] = title
             app.getSharedPreferences(PREFS.getValue(title.source), Context.MODE_PRIVATE).edit().putString(isbn, title.text).apply()

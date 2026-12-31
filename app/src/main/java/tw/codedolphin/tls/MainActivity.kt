@@ -10,6 +10,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -147,6 +148,7 @@ class MainActivity : Activity() {
                 check(maxRecords())
                 setOnCheckedChangeListener { _, n -> prefs.edit().putInt("maxRecords", n).apply() }
             })
+            addView(smallButton("Google 金鑰") { showGoogleKey() })
         })
 
         progress = TextView(this).apply {
@@ -169,6 +171,39 @@ class MainActivity : Activity() {
         }
 
         if (!prefs.getBoolean("booksGuideShown", false)) showBooksGuide()
+    }
+
+    /** 填自己的 Google Books API key。存過的 key 不顯示出來。 */
+    private fun showGoogleKey() {
+        val field = EditText(this).apply {
+            hint = "貼上 API key"
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val state = when {
+            GoogleKey.get(this) != null -> "目前：已設定"
+            GoogleKey.saved(this) -> "目前：存過的 key 讀不出來，請重新貼上"
+            else -> "目前：未設定（用匿名額度試）"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Google Books API key")
+            .setMessage("$state\n\n三民查不到書名時會問 Google Books（把 ISBN 送給 Google）。" +
+                "沒填 key 用大家共用的匿名額度，常常已經用完；填自己的 key 比較穩。申請方法見專案 README。")
+            .setView(field)
+            .setPositiveButton("儲存") { _, _ -> if (field.text.isNotBlank()) saveGoogleKey(field.text.toString()) }
+            .setNeutralButton("清除") { _, _ -> saveGoogleKey("") }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun saveGoogleKey(key: String) {
+        if (!GoogleKey.set(this, key)) {
+            Toast.makeText(this, "無法加密儲存，沒有存", Toast.LENGTH_LONG).show()
+            return
+        }
+        TitleLoader.googleKeyChanged()
+        Toast.makeText(this, if (key.isBlank()) "已清除" else "已儲存", Toast.LENGTH_SHORT).show()
+        render()
     }
 
     /** 第一次使用時請使用者自己開一次博客來。 */
@@ -301,7 +336,7 @@ class MainActivity : Activity() {
         val card = cardBox()
         // 書名、作者、幾館有：有封面時圖在左、文字在右
         val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        // 書名以三民為準，三民沒有或查不了才看博客來；都沒有或還沒查到時，用各館書名比對出來的
+        // 書名以三民為準，三民沒有或查不了才看 Google、博客來；都沒有或還沒查到時，用各館書名比對出來的
         val mark = if (b.electronic) "［電子版］" else ""
         val titleView = TextView(this).apply {
             this.text = mark + b.title.ifBlank { "（無書名）" }
