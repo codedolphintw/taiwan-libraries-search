@@ -31,7 +31,7 @@ object TitleLoader {
     private const val COVER_PREFS = "books_covers_v2"
     private const val RETRY_AFTER_MS = 5 * 60 * 1000L
     private const val BLOCKED_MS = 30 * 60 * 1000L
-    private const val BOOKS_GAP_MS = 1000L
+    private const val BOOKS_GAP_MS = 3000L
 
     private class Waiter(val view: TextView, val onNote: (String) -> Unit, val onTitle: (CardTitle) -> Unit)
     private class CoverWaiter(val view: View, val onCover: (String) -> Unit)
